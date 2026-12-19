@@ -1,27 +1,36 @@
-# Camera Text Scanner
+# Practice Answers
 
-A single-page web app for iPhone and iPad (Safari) that watches the camera and answers maths questions hands-free using Gemini.
+A small web app for iPad/iPhone (Safari) to check answers in practice games: the Trading Game, Higher or Lower, and mental maths.
 
-## How it works
+**One press = one photo = one answer.** Press play/pause on your earphones (or **Ask**), the camera takes one photo of the screen, Gemini Flash-Lite copies the screen's text and card values, and the answer is worked out on the device and read aloud.
 
-- Tap the camera area once: the camera and read-aloud start. **Nothing is sent until you press the button** (earphone play/pause, AirPods stem, or Ask now).
-- Each press sends **one** small picture to **Gemini Flash-Lite** (thinking off), which transcribes all the text on screen plus card values.
-  - The iPad then works the answer out **exactly**: calculations; Higher or Lower; and the Trading Game, read from the screen's own wording with fixed patterns ("settles at 22", "netting you -5", "you lost 10", "You sold 10 at 33", "Bid 30 Ask 36", which player is **You** and which is the **Market Maker**). P&L comes straight from the results printed on screen when they're shown. Fair value uses the exact average of the cards left in the 52-card deck.
-  - Anything else uses Gemini's answer, following the **Rules & strategy** box.
-- Answers are shown and read aloud as just the answer ("89", "7/6", "Lower 33%", "Buy 5").
-- If a model is overloaded it retries once, then moves to the next model (Flash models are used only as a backup).
-- **Free-tier limits**: each Gemini model allows about 15 requests a minute. The app keeps under that, and when one model is used up it switches straight to the next available model (each has its own allowance) instead of waiting.
-- **Earphones**: play/pause (middle button on wired earphones, or squeeze an AirPods stem) asks Gemini immediately.
-- Full camera picture (no cropping), iPad layout, and a watchdog that restarts the camera if it freezes or goes black.
+## How answers are worked out
+
+Gemini only *reads* the screen. The maths is done in `game.js`, with fixed rules:
+
+- **Trading Game P&L**
+  - Uses the results printed on screen when shown ("netting you +8", "(you lost 10)").
+  - Otherwise: settlement from "the market settles at …", or the **total of the cards** when every card is face up and no settle value is printed.
+  - As market maker each bot trade is flipped to your side; unpriced bot trades are at your quote (bots buy at your ask, sell at your bid).
+- **Trading Game decisions**: fair value = face-up total + hidden cards × the exact average of the cards left in the 52-card deck. Taker: buy/sell with an edge of 2+ (5 units, or 10 at 4+; shorts capped at 5 when 3+ cards are hidden), otherwise skip. Market maker: a quote that contains fair value, centred at the minimum spread. Your role comes from which player is marked **You** and which is the **Market Maker**.
+- **Higher or Lower**: exact count of cards left above and below; stake = (bigger − smaller) ÷ (higher + lower), rounded down.
+- **Mental maths**: exact (fractions stay fractions, percentages handled).
+
+Every answer shows its working, and **What Gemini read** shows exactly what was read from the photo.
+
+## Tests
+
+```
+npm i mathjs
+node tests.js
+```
+
+27 cases taken from real practice screens.
 
 ## Setup
 
-1. Get a free API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
-2. Open the app, paste the key, tap **Save & test** — it should say "key works ✓".
-3. Tap the camera area to start.
+1. Free API key: [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Paste it and tap **Save & test**.
+2. Tap the camera area to start. Keep **Read answers aloud** on.
+3. Press play/pause (wired earphones' middle button, or squeeze an AirPods stem) for each question.
 
-The key is stored only in your browser and sent only to Google.
-
-## Hosting
-
-Camera access needs HTTPS. Use GitHub Pages (Settings → Pages → deploy from `main`) or any HTTPS host.
+The page checks `version.json` and switches to the newest version automatically. The key is stored only in your browser and sent only to Google.

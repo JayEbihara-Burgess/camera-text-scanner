@@ -1,5 +1,6 @@
 /*
- * Works out the maths question Gemini has read, exactly, on the device.
+ * game.js — works out the answer on the device from what Gemini read off the screen.
+ * Trading Game (P&L, quotes, trades), Higher or Lower, and mental maths.
  * Works in the browser (window.math from math.js) and in Node (require('mathjs')) for testing.
  *   arithmetic:   712/8   40%*580   (1/2)+(2/3)   18.3*25.5
  *   checking:     2+3=6   (says whether it's right)
@@ -371,7 +372,28 @@
     return null;
   }
 
-  const api = { solveExpr, solveGame, fmt };
+  // One entry point: Gemini's reading of the screen in, the answer out
+  const TRADING = /settles at|netting you|you made|you lost|market maker|trading phase|\bbid\b|\bask\b|you (sold|bought)|player \d (bought|sold)|p ?& ?l|profit|loss/i;
+  function solveScreen(out) {
+    out = out || {};
+    const g = String(out.game || out.kind || '').toLowerCase();
+    const text = String(out.text || '');
+    if (g === 'none' && !text.trim()) return null;
+    if (g === 'calc' && out.expr) { const r = solveExpr(String(out.expr)); if (r) return r; }
+    if (g === 'hilo') { const r = solveGame(Object.assign({}, out, { kind: 'hilo' })); if (r) return r; }
+    if (g === 'trading' || TRADING.test(text)) {
+      const cards = Array.isArray(out.cards) ? out.cards : [];
+      const o = { kind: 'trade', text, cards, faceup: cards, hidden: out.hidden, bid: out.bid, ask: out.ask, minSpread: out.minSpread };
+      const r = solveGame(o);
+      if (r) return r;
+      return { input: 'Couldn\'t work this out from the photo — see What Gemini read', kind: 'game', answer: 'Press again' };
+    }
+    if (out.expr) { const r = solveExpr(String(out.expr)); if (r) return r; }
+    if (out.answer && g !== 'none') return { input: 'Gemini', kind: 'gemini', answer: plain(String(out.answer)) };
+    return null;
+  }
+
+  const api = { solveExpr, solveGame, solveScreen, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.EquationSolver = api;
+  else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

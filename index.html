@@ -6,666 +6,343 @@
 <meta name="theme-color" content="#0f1115">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Scanner">
-<title>Camera Text Scanner</title>
+<meta name="apple-mobile-web-app-title" content="Practice">
+<title>Practice Answers</title>
 <style>
-  :root {
-    --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e8eaf0;
-    --muted: #8b92a3; --accent: #4f8cff; --ok: #3ecf8e; --warn: #f5a524;
-  }
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#8b92a3; --accent:#4f8cff; --ok:#3ecf8e; --warn:#f5a524; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 720px; margin: 0 auto; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
-  h1 { font-size: 1.25rem; margin: 4px 0 2px; }
-  .sub { color: var(--muted); font-size: .9rem; margin: 0 0 14px; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1400px; margin: 0 auto; padding: 14px 16px calc(20px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 1.3rem; margin: 2px 0 12px; }
+  h1 small { font-size: .75rem; color: var(--muted); font-weight: 400; }
+  .layout { display: grid; gap: 16px; }
+  @media (min-width: 900px) and (orientation: landscape) { .layout { grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); align-items: start; } }
 
-  /* The viewer takes the camera's own shape (--ar) so the whole picture is shown, never cropped */
-  .viewer { --ar: 4 / 3; --maxh: 62vh; position: relative; margin: 0 auto; background: #000;
-    aspect-ratio: var(--ar); width: min(100%, calc(var(--maxh) * (var(--ar))));
-    border-radius: 16px; overflow: hidden; border: 1px solid var(--line); isolation: isolate; }
-  @supports (height: 1svh) { .viewer { --maxh: 62svh; } }
+  .viewer { --ar: 4 / 3; position: relative; background: #000; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    aspect-ratio: var(--ar); width: min(100%, calc(60vh * (var(--ar)))); margin: 0 auto; }
+  @media (min-width: 900px) and (orientation: landscape) { .viewer { width: min(100%, calc((100vh - 200px) * (var(--ar)))); } }
   video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  .placeholder { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; cursor: pointer;
-    text-align: center; padding: 24px; color: var(--muted); }
-  .res { position: absolute; top: 10px; right: 10px; z-index: 3; font-size: .72rem; color: #fff;
-    background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 999px; display: none; pointer-events: none; }
-
-  .status { margin: 8px auto 0; background: var(--panel); border: 1px solid var(--line);
-    padding: 10px 12px; border-radius: 10px; font-size: .9rem; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
-  .dot.on { background: var(--ok); animation: blink 1s infinite alternate; }
-  .dot.busy { background: var(--accent); animation: blink .4s infinite alternate; }
-  @keyframes blink { to { opacity: .25; } }
-
-  .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 12px 0; }
-  button { font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--panel);
-    color: var(--text); padding: 14px 10px; border-radius: 12px; cursor: pointer; }
-  button:active { transform: scale(.98); }
-  button:disabled { opacity: .45; cursor: default; }
+  .start { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); cursor: pointer; padding: 20px; }
+  .start b { display: block; font-size: 1.4rem; color: var(--text); margin-bottom: 6px; }
+  .status { margin-top: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: .95rem; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); margin-right: 7px; }
+  .dot.on { background: var(--ok); } .dot.busy { background: var(--accent); animation: blink .4s infinite alternate; }
+  @keyframes blink { to { opacity: .3; } }
+  .buttons { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 10px; }
+  button { font: inherit; font-weight: 600; font-size: 1.05rem; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 16px 10px; border-radius: 12px; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; }
 
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
-  .panel h2 { font-size: 1rem; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .panel h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; text-align: right; }
-
-  .answer .q { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: 1.05rem; word-break: break-word; }
-  .answer .a { font-size: 2.6rem; font-weight: 800; color: var(--ok); margin-top: 4px; word-break: break-word; line-height: 1.15; }
-  .answer .a.bad { color: var(--warn); font-size: 1.4rem; }
-  .answer .t { color: var(--muted); font-size: .8rem; margin-top: 6px; }
-  .answer.new { animation: pop .4s ease; }
-  @keyframes pop { from { transform: scale(.97); } to { transform: scale(1); } }
-  .empty { color: var(--muted); }
-
-  .keyrow { display: flex; gap: 8px; margin-bottom: 10px; }
-  .keyrow input { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  .keyrow button { padding: 10px 14px; }
-  .toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
-  .toggles label { display: flex; align-items: center; gap: 8px; }
-  .toggles input { width: 20px; height: 20px; }
-  .hint { color: var(--muted); font-size: .8rem; margin: 8px 0 0; line-height: 1.45; }
-  .hint a { color: var(--accent); }
-  .err { color: var(--warn); word-break: break-word; }
-
-  .pickrow { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 10px; font-size: .9rem; color: var(--muted); }
-  .pickrow label { display: flex; align-items: center; gap: 6px; }
-  select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; max-width: 220px; }
-  textarea#rules { width: 100%; min-height: 220px; resize: vertical; background: var(--bg); color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: .85rem/1.45 ui-monospace, Menlo, monospace; }
-  .rowbtns { display: flex; gap: 8px; margin-top: 8px; }
-  .rowbtns button { flex: 1; padding: 10px; }
-  .history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .history li { font-family: ui-monospace, Menlo, monospace; font-size: .85rem; color: var(--muted); }
-  .history li b { color: var(--text); }
-
-  /* iPad / tablet landscape: camera on the left, answers on the right */
-  @media (min-width: 900px) and (orientation: landscape) {
-    main { max-width: 1400px; }
-    .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
-    .viewer { --maxh: calc(100vh - 230px); }
-    @supports (height: 1svh) { .viewer { --maxh: calc(100svh - 230px); } }
-  }
-  @media (min-width: 700px) and (orientation: portrait) { main { max-width: 900px; } .viewer { --maxh: 55vh; } }
-  @media (min-width: 700px) { h1 { font-size: 1.5rem; } button { padding: 16px 12px; font-size: 1.05rem; } }
+  .panel h2 { font-size: 1rem; margin: 0 0 8px; display: flex; justify-content: space-between; gap: 10px; }
+  .panel h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; }
+  .ans { font-size: 3rem; font-weight: 800; color: var(--ok); line-height: 1.1; word-break: break-word; }
+  .ans.long { font-size: 1.8rem; } .ans.warn { color: var(--warn); font-size: 1.8rem; }
+  .work { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .9rem; margin-top: 6px; word-break: break-word; }
+  details { margin-top: 10px; } summary { color: var(--muted); font-size: .85rem; cursor: pointer; }
+  pre { white-space: pre-wrap; word-break: break-word; font-size: .75rem; color: var(--muted); max-height: 240px; overflow: auto; margin: 6px 0 0; }
+  .row { display: flex; gap: 8px; }
+  input[type=password] { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .row button { padding: 10px 14px; font-size: .95rem; }
+  label.chk { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  label.chk input { width: 20px; height: 20px; }
+  .hint { color: var(--muted); font-size: .8rem; line-height: 1.45; margin: 8px 0 0; }
+  .hint a { color: var(--accent); } .err { color: var(--warn); }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-family: ui-monospace, Menlo, monospace; font-size: .82rem; color: var(--muted); }
+  ul b { color: var(--text); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Camera Text Scanner <small id="appVersion" style="font-size:.75rem;color:var(--muted);font-weight:400"></small></h1>
-  <p class="sub">Point the camera at a question — maths, cards, odds, bet sizing — and press the button (earphone play/pause or Ask now). Only then is a picture sent to Gemini; the answer is read aloud.</p>
-
+  <h1>Practice Answers <small id="ver"></small></h1>
   <div class="layout">
-    <div class="cam">
+    <div>
       <div class="viewer" id="viewer">
         <video id="video" playsinline muted autoplay></video>
-        <div class="res" id="res"></div>
-        <div class="placeholder" id="placeholder">
-          <div><b style="font-size:1.3rem">Tap here to start</b><br><small>One tap starts the camera and read-aloud.<br>Nothing is sent until you press the button.</small></div>
-        </div>
+        <div class="start" id="start"><div><b>Tap to start</b>Then press play/pause on your earphones (or Ask) for each question.</div></div>
       </div>
-      <div class="status"><span class="dot" id="dot"></span><span id="statusText">Camera off</span></div>
-      <div class="controls">
-        <button id="startBtn" class="primary">Start</button>
-        <button id="askBtn" disabled>Ask now</button>
-        <button id="flipBtn" disabled>Flip camera</button>
+      <div class="status"><span class="dot" id="dot"></span><span id="status">Camera off</span></div>
+      <div class="buttons">
+        <button id="stopBtn" disabled>Stop</button>
+        <button id="askBtn" class="primary" disabled>Ask</button>
       </div>
     </div>
 
-    <div class="side">
-      <section class="panel answer" id="answerPanel">
-        <h2>Answer <small id="answerMeta"></small></h2>
-        <div id="answerBody"><p class="empty">Press the button to ask…</p></div>
-        <details id="readBox" hidden style="margin-top:10px"><summary style="color:var(--muted);font-size:.85rem;cursor:pointer">What Gemini read</summary>
-          <pre id="readText" style="white-space:pre-wrap;word-break:break-word;font-size:.75rem;color:var(--muted);margin:8px 0 0;max-height:260px;overflow:auto"></pre></details>
+    <div>
+      <section class="panel">
+        <h2>Answer <small id="meta"></small></h2>
+        <div class="ans" id="ans" style="color:var(--muted);font-size:1.1rem;font-weight:400">Press play/pause or Ask…</div>
+        <div class="work" id="work"></div>
+        <details id="readBox" hidden><summary>What Gemini read</summary><pre id="read"></pre></details>
       </section>
 
       <section class="panel">
-        <h2>Gemini <small id="gemStatus">add your key</small></h2>
-        <div class="keyrow">
-          <input type="password" id="gemKey" placeholder="Paste your Gemini API key" autocomplete="off" autocapitalize="off" spellcheck="false">
-          <button id="gemSave">Save &amp; test</button>
+        <h2>Gemini key <small id="keyStatus"></small></h2>
+        <div class="row">
+          <input type="password" id="key" placeholder="Paste your Gemini API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="saveKey">Save &amp; test</button>
         </div>
-        <div class="toggles">
-          <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
-        </div>
-        <div class="pickrow">
-          <label>Thinking <select id="gemLevel"><option value="off">Off (fastest)</option><option value="low">Low</option></select></label>
-          <span id="modelUsed"></span>
-        </div>
-        <p class="hint">Flash-Lite copies the screen's text and card values; the iPad then works out the answer exactly using your rules. Keep Thinking off for speed.</p>
-        <p class="hint err" id="gemError" hidden></p>
-        <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
-          Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
+        <label class="chk"><input type="checkbox" id="speakChk"> Read answers aloud</label>
+        <p class="hint err" id="err" hidden></p>
+        <p class="hint">Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Kept only on this device and sent only to Google.</p>
       </section>
 
-      <section class="panel">
-        <h2>Rules &amp; strategy <small id="rulesSaved">sent with every game question</small></h2>
-        <textarea id="rules" spellcheck="false"></textarea>
-        <div class="rowbtns"><button id="rulesSave">Save rules</button><button id="rulesReset">Restore defaults</button></div>
-      </section>
-
-      <section class="panel history" id="historyPanel" hidden>
+      <section class="panel" id="histPanel" hidden>
         <h2>Recent</h2>
-        <ul id="history"></ul>
+        <ul id="hist"></ul>
       </section>
     </div>
   </div>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="solver.js?v=1797717002"></script>
+<script src="game.js?v=1797718224"></script>
 <script>
 (() => {
+  const VERSION = '1797718224';
   const $ = id => document.getElementById(id);
-  const APP_VERSION = '1797717002';
-  $('appVersion').textContent = 'v' + APP_VERSION.slice(-6);
-  // Always run the newest version: GitHub Pages caches pages for up to 10 minutes, so check version.json directly
+  const video = $('video');
+  const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+  const now = () => performance.now();
+  const setStatus = (t, s) => { $('status').textContent = t; $('dot').className = 'dot' + (s ? ' ' + s : ''); };
+  $('ver').textContent = 'v' + VERSION.slice(-6);
+
+  // ---------- always run the newest version (GitHub Pages caches pages for 10 minutes) ----------
+  let busy = false;
   async function checkForUpdate() {
     try {
       const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
       const { v } = await r.json();
-      if (v && v !== APP_VERSION && !(window.__busy && window.__busy())) {
-        location.replace(location.pathname + '?v=' + v);          // new URL, so no cached copy is used
-      }
+      if (v && v !== VERSION && !busy) location.replace(location.pathname + '?v=' + v);
     } catch (e) {}
   }
-  checkForUpdate();
-  setInterval(checkForUpdate, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
-  const video = $('video'), viewer = $('viewer'), startBtn = $('startBtn'), askBtn = $('askBtn'), flipBtn = $('flipBtn');
-  const store = {
-    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
-  };
-  const setStatus = (text, state) => { $('statusText').textContent = text; $('dot').className = 'dot' + (state ? ' ' + state : ''); };
-  const now = () => performance.now();
+  checkForUpdate(); setInterval(checkForUpdate, 60000);
 
-  // =====================================================================
-  //  Camera
-  // =====================================================================
-  let stream = null, facing = 'environment';
-
-  // Ask for the full 4:3 sensor picture, stepping down; reject tiny pictures (Safari once gave 192x144)
+  // ---------- camera ----------
+  let stream = null, lastFrame = 0, watchdog = null;
   async function openCamera() {
-    const attempts = [
-      { width: { ideal: 1920 }, height: { ideal: 1440 } },
-      { width: { ideal: 1280 }, height: { ideal: 960 } },
-      { width: { ideal: 1920 }, height: { ideal: 1080 } },
-      {}
-    ];
-    let lastErr;
-    for (let i = 0; i < attempts.length; i++) {
-      let s;
-      try { s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, ...attempts[i] } }); }
-      catch (err) { if (err.name === 'NotAllowedError') throw err; lastErr = err; continue; }
-      const st = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings() : {};
-      const px = (st.width || 0) * (st.height || 0);
-      if (!px || px >= 640 * 480 || i === attempts.length - 1) return s;
-      s.getTracks().forEach(t => t.stop());
+    for (const c of [{ width: { ideal: 1920 }, height: { ideal: 1440 } }, { width: { ideal: 1280 }, height: { ideal: 960 } }, {}]) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...c } });
+        const st = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings() : {};
+        if (!st.width || st.width * st.height >= 640 * 480 || !Object.keys(c).length) return s;   // reject tiny pictures (Safari)
+        s.getTracks().forEach(t => t.stop());
+      } catch (e) { if (e.name === 'NotAllowedError') throw e; }
     }
-    throw lastErr || new Error('No camera available');
+    throw new Error('No camera');
   }
-
   async function startCamera() {
-    if (!navigator.mediaDevices?.getUserMedia) { setStatus('This browser cannot use the camera — open the page over HTTPS in Safari or Chrome'); return; }
     stopCamera(true);
     try { stream = await openCamera(); }
-    catch (err) {
-      $('placeholder').innerHTML = '<div class="err">Camera blocked or unavailable.<br><small>' +
-        (err.name === 'NotAllowedError' ? 'Allow camera access in Settings › Safari › Camera, then reload.' : err.message) + '</small></div>';
-      return;
-    }
+    catch (e) { setStatus(e.name === 'NotAllowedError' ? 'Camera blocked — allow it in Settings › Safari › Camera, then reload' : 'Camera unavailable — close other apps or tabs using it'); return; }
     video.srcObject = stream;
     await video.play().catch(() => {});
-    fitViewer();
-    watchCamera();
-    $('placeholder').style.display = 'none';
-    startBtn.textContent = 'Stop'; startBtn.classList.remove('primary');
-    askBtn.disabled = flipBtn.disabled = false; askBtn.classList.add('primary');
+    const fit = () => { if (video.videoWidth) $('viewer').style.setProperty('--ar', `${video.videoWidth} / ${video.videoHeight}`); };
+    fit(); video.onloadedmetadata = fit; video.onresize = fit;
+    lastFrame = now();
+    if (video.requestVideoFrameCallback) { const f = () => { lastFrame = now(); if (stream) video.requestVideoFrameCallback(f); }; video.requestVideoFrameCallback(f); }
     clearInterval(watchdog);
-    watchdog = setInterval(checkCamera, 2000);
-    setTimeout(() => {
-      if (stream && !video.videoWidth) setStatus('No picture from the camera — close any other tab or app using it, then tap Stop and Start');
-    }, 3000);
-    setStatus(gem.key ? 'Ready — press the button to ask' : 'Add your Gemini key to start', gem.key ? 'on' : '');
+    watchdog = setInterval(() => {                                // restart a frozen or stopped camera
+      if (!stream || document.hidden) return;
+      const t = stream.getVideoTracks()[0];
+      if (t && t.muted) return setStatus('Camera paused — close any other tab or app using the camera');
+      if (!t || t.readyState === 'ended' || (video.requestVideoFrameCallback && now() - lastFrame > 5000)) startCamera();
+      else if (video.paused) video.play().catch(() => {});
+    }, 2000);
+    $('start').style.display = 'none';
+    $('askBtn').disabled = $('stopBtn').disabled = false;
+    setStatus(key() ? 'Ready — press play/pause or Ask' : 'Add your Gemini key first', key() ? 'on' : '');
   }
-
-  let watchdog = null;
   function stopCamera(quiet) {
     clearInterval(watchdog);
-    if (gem.abort) { gem.abort.abort(); gem.abort = null; gem.busy = false; }
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null; video.srcObject = null;
-    startBtn.textContent = 'Start'; startBtn.classList.add('primary');
-    askBtn.disabled = flipBtn.disabled = true; askBtn.classList.remove('primary');
-    $('placeholder').style.display = 'grid'; $('res').style.display = 'none';
+    $('start').style.display = 'grid';
+    $('askBtn').disabled = $('stopBtn').disabled = true;
     if (!quiet) setStatus('Camera off');
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    checkForUpdate();
+    if (stream) { const t = stream.getVideoTracks()[0]; if (!t || t.readyState === 'ended') startCamera(); else video.play().catch(() => {}); }
+  });
 
-  function fitViewer() {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw || !vh) return;
-    viewer.style.setProperty('--ar', `${vw} / ${vh}`);
-    $('res').textContent = `${vw}×${vh}`; $('res').style.display = 'block';
-  }
-  video.addEventListener('loadedmetadata', fitViewer);
-  video.addEventListener('resize', fitViewer);
-  window.addEventListener('orientationchange', () => setTimeout(fitViewer, 300));
-
-  // Watchdog: restart the camera if the picture freezes, goes black or stops
-  let lastFrameAt = 0, restarting = false;
-  function watchCamera() {
-    lastFrameAt = now();
-    if (video.requestVideoFrameCallback) {
-      const tick = () => { lastFrameAt = now(); if (stream) video.requestVideoFrameCallback(tick); };
-      video.requestVideoFrameCallback(tick);
-    }
-    const track = stream && stream.getVideoTracks()[0];
-    if (track) {
-      track.addEventListener('ended', () => restartCamera('ended'));
-      // The iPad "mutes" the camera when another tab or app takes it over
-      track.addEventListener('mute', () => setStatus('Camera paused by the iPad — close any other tab or app using the camera'));
-      track.addEventListener('unmute', () => { lastFrameAt = now(); setStatus('Ready — press the button to ask', 'on'); });
-    }
-  }
-  async function checkCamera() {
-    if (!stream || restarting || document.hidden) return;
-    const track = stream.getVideoTracks()[0];
-    if (!track || track.readyState === 'ended') return restartCamera('ended');
-    if (track.muted) { setStatus('Camera paused by the iPad — close any other tab or app using the camera'); return; }
-    if (video.paused) await video.play().catch(() => {});
-    if (video.requestVideoFrameCallback && now() - lastFrameAt > 5000) return restartCamera('frozen');
-  }
-  // Restart at most 3 times a minute, so a camera that is busy elsewhere doesn't cause a restart loop
-  let restartTimes = [];
-  async function restartCamera(reason) {
-    if (restarting || !stream) return;
-    restartTimes = restartTimes.filter(t => now() - t < 60000);
-    if (restartTimes.length >= 3) {
-      setStatus('Camera keeps stopping — close other tabs/apps using the camera, then tap Stop and Start');
-      return;
-    }
-    restartTimes.push(now());
-    restarting = true;
-    try { await startCamera(); } finally { restarting = false; }
+  // Sharp picture of the whole camera view (1600 px wide keeps small digits readable)
+  const canvas = document.createElement('canvas');
+  function photo() {
+    const k = Math.min(1, 1600 / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
   }
 
-  // Reused canvases (iPad Safari has a small total canvas memory limit)
-  const sendCanvas = document.createElement('canvas');
-  const ctxOf = c => c.getContext('2d', { willReadFrequently: true });
-  function sizeCanvas(c, w, h) {
-    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
-    if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; return c;
+  // ---------- Gemini ----------
+  const key = () => store.get('gemKey') || '';
+  const PROMPT =
+    'This is a photo of a laptop screen showing a practice game. Copy what is on the screen; do not solve anything (except "other"). ' +
+    'Reply with JSON only:\n' +
+    '{"text": every piece of text on the screen, copied exactly, in reading order, one line per line (ignore the keyboard and browser tabs). ' +
+    'Include player names and labels such as You, Bot, Market Maker, Bid, Ask, and sentences like "the market settles at 23", ' +
+    '"You sold 10 at 39", "Player 2 bought 3 units at 30", "netting you +9", "(you lost 10)".\n' +
+    '"game": "trading" for the Trading Game (cards, players, bid/ask, trades, P&L), "hilo" for Higher or Lower, ' +
+    '"calc" for a mental maths question, "other" for anything else, "none" if no game is visible,\n' +
+    '"cards": [the value of every FACE-UP playing card on the table: 2–10, J=11, Q=12, K=13, A=14],\n' +
+    '"hidden": the number of face-down cards (patterned backs or empty dashed boxes),\n' +
+    '"expr": only for calc — the question as a calculator expression using + - * / ^ ( ) (fractions as (a/b), percentages like 40%*580),\n' +
+    '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and the cards already turned as 1–13 (A=1, J=11, Q=12, K=13),\n' +
+    '"answer": only for other — the short final answer}';
+
+  let models = JSON.parse(store.get('liteModels') || 'null') || ['gemini-flash-lite-latest'];
+  const cooldown = {};
+  async function listModels() {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key() } });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error((b.error && b.error.message) || 'HTTP ' + r.status), { status: r.status });
+    const ver = n => +((n.match(/\d+(\.\d+)?/) || ['0'])[0]);
+    const lite = (b.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', '')).filter(n => /flash-lite/.test(n) && !/preview|exp|tts|image|live/.test(n))
+      .sort((a, c) => ver(c) - ver(a));
+    if (lite.length) { models = lite; store.set('liteModels', JSON.stringify(lite)); }
   }
 
-  // Small, quick-to-upload picture of the whole camera view
-  function snapshotJpeg() {
-    const vw = video.videoWidth, vh = video.videoHeight, k = Math.min(1, 1024 / vw);
-    const c = sizeCanvas(sendCanvas, vw * k, vh * k);
-    ctxOf(c).drawImage(video, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.7).split(',')[1];
-  }
-
-  // =====================================================================
-  //  Gemini
-  // =====================================================================
-  const DEFAULT_RULES = "Higher or Lower\n- First card (13-card deck): use distance from 7. Every step away from 7 adds about 17% to your stake, and you bet towards the middle.\n  7: stand aside, 0%. 6 or 8: toward 7, ~17%. 5 or 9: toward 7, ~33%. 4 or 10: toward 7, 50%. 3 or J: toward 7, ~67%. 2 or Q: toward 7, ~83%. A or K: toward 7, 100%.\n- Later cards: stake ≈ gap ÷ cards left. The gap is the bigger count minus the smaller one. A gap of 2 with 10 cards left is 20%, a gap of 4 with 8 left is 50%, and a gap of 6 with 6 left (one side empty) is 100%.\n- Round down, not up. Grow mode forgives under-betting far more than over-betting. If Kelly says 17%, 15% is fine and 25% isn't.\n- Target mode adjustment: behind schedule, bet about 1.5× that. Close to the target, use \"To target\". Once you've reached it, stand aside.\n\nTrading Game\n- Fair value in one line: face-up total + 8 per hidden card. The average card from 2 to 14 is 8. Only adjust if lots of high or low cards are face up, and then by just 1 or 2.\n- Market events change the 8: only 10 or higher: use 12. Only 7 or lower: use 4.5. Even, odd, red or black: still about 8. \"Card X worth Y\": ignore it unless Y is extreme.\n- As taker, trade only when the price is clearly wrong. Ask at least 2 below fair value: buy. Bid at least 2 above fair value: sell. Otherwise skip. Size by edge: an edge of 2–3 is about 5 units, 4 or more is 10.\n- Quick limits check: worst-case total = face-up + 14 per hidden card. Selling risks (worst case − bid) per unit, so keep shorts small when lots of cards are hidden.\n- As market maker, centre on fair value and quote tight. For fair value 24.5 with a minimum spread of 1, quote 24 at 25. With a minimum of 2, quote 23 at 25 or 24 at 26. The bots punish quotes that are off-centre, not tight ones.\n- P&L reporting rule: \"Long profits when it settles above my price.\" Buy: (settle − price) × units. Sell: (price − settle) × units. As market maker you took the opposite side of every bot, so flip each of their trades. Do one trade at a time and keep a running total.\n\nHigher or Lower: tracking used cards\n13-card deck (one of each card)\n1. Keep two short lists, low gone and high gone. Low is A–6 and high is 8–K. Track the 7 on its own. Each time a card turns, add it to its list in order, e.g. \"Low gone: 2, 5. High gone: 9, J.\" Keeping each list sorted makes it easy to scan.\n2. For a new showing card s (A=1, J=11, Q=12, K=13):\n   Higher = (13 − s) − the gone cards above s\n   Lower = (s − 1) − the gone cards below s\n   Only scan the gone cards on each side of s, not the whole deck.\n3. Each gone card moves the count by exactly 1: a gone card above s takes 1 from higher, one below s takes 1 from lower.\n4. Switch lists at halfway: once 6 or more cards are gone, track what's left instead, e.g. \"Left: A, 4, 8, Q, K.\"\n5. Then count directly from the left list. With a 7 showing and A, 4, 8, Q, K left: higher = 8, Q, K (3), lower = A, 4 (2). Stake = (3 − 2) / 5 = 20% on Higher.\nWorked example: the 9 is showing. Low gone: 2, 5. High gone: J. Higher = (13 − 9) − 1 (the J) = 3: 10, Q, K. Lower = (9 − 1) − 2 (the 2 and 5) = 6. Stake = (6 − 3) / 9 = 33% on Lower.\n\nFull deck (four of each card)\n1. Running lean, like blackjack card counting: add 1 for each low card gone (A–6), subtract 1 for each high card gone (8–K), a 7 counts 0. Positive lean = more high cards left than usual, so nudge the stake towards Higher. Negative lean = nudge towards Lower.\n2. Ranks used up: once all four of a rank are gone, none of that rank is left. If it's the showing card's rank, there are no more ties, so every remaining card is a win or a loss. If it's a rank next to the showing card, it changes the count noticeably, so adjust properly instead of relying on the lean.\nQuick method for the full deck: base count for showing card s is 4 × (13 − s) higher and 4 × (s − 1) lower. Then shift it by about half the lean towards the side it points to. Not exact, but close.\nIf the screen shows a \"Turned so far\" row, don't use memory: count the turned cards directly from that row.";
-  const gem = {
-    key: store.get('gemKey') || '',
-    speak: store.get('gemSpeak') !== '0',
-    noThinkingCfg: store.get('gemNoThinkCfg') === '1',
-    level: store.get('gemLevelLite2') || 'off',             // thinking for the fast model (off = fastest)
-    rules: (() => {
-      const saved = store.get('gemRules');
-      if (!saved) return DEFAULT_RULES;
-      if (/tracking used cards/i.test(saved)) return saved;
-      const add = DEFAULT_RULES.slice(DEFAULT_RULES.indexOf('Higher or Lower: tracking used cards'));
-      const merged = saved.trimEnd() + '\n\n' + add;
-      store.set('gemRules', merged);
-      return merged;
-    })(),
-    models: JSON.parse(store.get('gemModels2') || 'null') || ['gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest'],
-    cooldown: {},            // model -> time it can be used again
-    sent: {},                // model -> recent request times (to stay under the per-minute limit)
-    busy: false, abort: null, sentAt: 0, count: 0, waitUntil: 0
-  };
-  window.__busy = () => gem.busy;
-  const PER_MINUTE = 14;     // free tier allows 15 a minute per model; keep one spare
-  const gemStatus = t => { $('gemStatus').textContent = t; };
-  const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
-  const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission denied|referer|referrer|has not been used|is disabled/i.test(msg);
-
-  // One fast request: Gemini only READS the screen into numbers; the iPad does the maths and applies the rules exactly
-  const PROMPT = 'Look at this photo of a quiz or game screen and read the main question into JSON. Do not explain and do not solve ' +
-    'anything except for "other". Reply with JSON only. ALWAYS include "text": every piece of text visible on the screen (ignore the keyboard), ' +
-    'transcribed exactly, in reading order, one line per line — numbers, player names and labels such as You, Bot, Market Maker, Bid, Ask, ' +
-    '"settles at", "netting you", "you made", "you lost". Then add the fields for exactly one of these shapes:\n' +
-    '1. A calculation (arithmetic, percentages, fractions, decimals, powers, an equation with one unknown): ' +
-    '{"kind":"calc","expr": a plain calculator expression using + - * / ^ ( ) and decimals — fractions as (a/b), ÷ as /, × as *, ' +
-    'percentages like 40%*580 for "40% of 580", an equation keeps its = sign e.g. 3*x+4=19}\n' +
-    '2. Trading Game, reporting profit/loss after the market settles (or a round summary asking for my P&L): ' +
-    '{"kind":"pnl","me": the player marked "You" (e.g. "Player 3"),"maker": the player labelled "Market Maker" (e.g. "Player 2"),' +
-    '"role":"maker" only if the player marked "You" is the market maker, otherwise "taker",' +
-    '"settle": the value the market SETTLES at if printed ("the market settles at 23", "True value", "actual realization") — NEVER the "Fair value"; null if not printed,' +
-    '"cards":[value of every card on the table, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of cards still face down,' +
-    '"bid": my quoted bid if I was market maker else null,"ask": my quoted ask if I was market maker else null,' +
-    '"trades":[every trade in this round, each {"by":"me" if I made the trade myself, "bot" if another player traded against my quote,' +
-    '"action":"buy" or "sell" exactly as written for that player,"units":number,"price": the trade price if printed, otherwise null,' +
-    '"shown": ONLY if the screen literally prints this trade\'s result for me ("you made 12" = 12, "you lost 10" = -10, "netting you +24" = 24, ' +
-    '"netting you -5" = -5); if no result is printed next to the trade use null, never 0}]}\n' +
-    '3. Trading Game, before settlement (I must quote, or decide to buy/sell): {"kind":"trade",' +
-    '"me": the player marked "You" (e.g. "Player 3"),"maker": the player labelled "Market Maker" (e.g. "Player 2"),' +
-    '"role":"maker" only if the player marked "You" is the market maker (I am asked to enter a bid and ask), ' +
-    'otherwise "taker" (I can buy, sell or skip against someone else\'s bid/ask),' +
-    '"faceup":[value of EVERY face-up card on the table, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of face-down/unrevealed cards,' +
-    '"event":"high10" if only cards 10 or higher remain, "low7" if only 7 or lower, otherwise "none",' +
-    '"bid": the market maker\'s bid shown (as taker) or null,"ask": the market maker\'s ask shown (as taker) or null,' +
-    '"minSpread": the minimum spread allowed or null}\n' +
-    '4. Higher or Lower: {"kind":"hilo","deck":13 or 52 (13 = one of each card),"showing": the current card as 1–13 (A=1, J=11, Q=12, K=13),' +
-    '"turned":[every card already turned before the showing one, as 1–13; use the "Turned so far" row if shown; do not include the showing card],' +
-    '"mode":"grow" or "target","targetStatus":"behind","on track","close","reached" or null}\n' +
-    '5. Anything else: {"kind":"other","answer": the final answer only, as short as possible, following the rules in your instructions}\n' +
-    '6. No question visible: {"kind":"none"}\n' +
-    'Always also add "answer": your own short final answer (as a backup).';
-
-  const ver = n => (String(n).match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
-  const isLite = m => /lite/.test(m);
-
-  function thinkingConfigFor(model, level, flash) {
-    if (flash) {                                                          // Gemini Flash: low thinking
-      if (gem.noThinkingCfg) return null;
-      if (gem.thinkMode === 'budget' || ver(model) < 3) return { thinkingBudget: 512 };
-      return { thinkingLevel: 'low' };
-    }
-    if (gem.noThinkingCfg) return null;
-    if (level !== 'low') return { thinkingBudget: 0 };                         // off = fastest
-    if (gem.thinkMode === 'budget' || ver(model) < 3) return { thinkingBudget: 512 };
-    return { thinkingLevel: 'low' };
-  }
-
-  // compat steps down when Google rejects a request's format ("invalid argument"):
-  // 0 = full request, 1 = rules inside the question instead of as instructions (keeps thinking off = fast),
-  // 2 = also no JSON mode, 3 = bare request (prompt + picture only)
-  gem.compat = gem.compat || 0;
-  async function geminiCall(model, b64, signal, opts = {}) {
-    const c = gem.compat;
-    const rules = gem.rules.trim() ? 'Rules and strategy to follow:\n' + gem.rules + '\n\n' : '';
-    const parts = [{ text: (c >= 1 ? rules : '') + PROMPT }];
+  let simple = 0;     // steps down if Google rejects a setting ("invalid argument")
+  async function callModel(model, b64, signal) {
+    const generationConfig = { temperature: 0, maxOutputTokens: 1500 };
+    if (simple < 2) generationConfig.responseMimeType = 'application/json';
+    if (simple < 1) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no thinking = fast
+    const parts = [{ text: PROMPT }];
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
-    const req = { contents: [{ role: 'user', parts }] };
-    if (c < 3) {
-      req.generationConfig = { temperature: 0, maxOutputTokens: (opts.flash || gem.level === 'low') ? 4096 : 1500 };
-      if (c < 2) req.generationConfig.responseMimeType = 'application/json';
-      const tc = thinkingConfigFor(model, gem.level, opts.flash); if (tc) req.generationConfig.thinkingConfig = tc;
-    }
-    if (c < 1 && rules) req.systemInstruction = { parts: [{ text: rules }] };
-    (gem.sent[model] = gem.sent[model] || []).push(Date.now());
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gem.key },
-      body: JSON.stringify(req)
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig })
     });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
-      if (res.status === 400 && /thinking/i.test(msg)) {
-        if ((opts.flash || gem.level === 'low') && gem.thinkMode !== 'budget') { gem.thinkMode = 'budget'; return geminiCall(model, b64, signal, opts); }
-        if (!gem.noThinkingCfg) { gem.noThinkingCfg = true; return geminiCall(model, b64, signal, opts); }
-      }
-      // Format rejected (not the key, not the model): step down to a simpler request and try again
-      if (res.status === 400 && gem.compat < 3 && !isKeyError(msg) && !/not found/i.test(msg)) {
-        gem.compat++;
-        return geminiCall(model, b64, signal, opts);
-      }
-      const e = new Error(msg); e.status = res.status;
-      const m = msg.match(/retry in ([\d.]+)\s*s/i); e.retryMs = m ? Math.ceil(parseFloat(m[1]) * 1000) : 30000;
-      throw e;
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = (b.error && b.error.message) || 'HTTP ' + r.status;
+      if (r.status === 400 && simple < 2 && !/api key|permission/i.test(msg)) { simple++; return callModel(model, b64, signal); }
+      const m = msg.match(/retry in ([\d.]+)\s*s/i);
+      throw Object.assign(new Error(msg), { status: r.status, retryMs: m ? Math.ceil(+m[1] * 1000) : 20000 });
     }
-    const text = ((body.candidates || [])[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
-    const m = text.match(/\{[\s\S]*\}/);
-    try { return JSON.parse(m ? m[0] : '{}'); } catch (e) { return { answer: text.trim() }; }
+    const text = ((b.candidates || [])[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+    const j = text.match(/\{[\s\S]*\}/);
+    try { return JSON.parse(j ? j[0] : '{}'); } catch (e) { return { game: 'other', answer: text.trim() }; }
   }
-
-  // Ask Google which Flash and Flash-Lite models this key can use
-  async function loadModels() {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': gem.key } });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error((body.error && body.error.message) || 'HTTP ' + res.status), { status: res.status });
-    const all = (body.models || [])
-      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map(m => m.name.replace('models/', ''))
-      .filter(n => /flash/.test(n) && !/tts|image|live|audio|embed|thinking|exp|preview|latest/.test(n));
-    const byVer = a => a.sort((x, y) => ver(y) - ver(x));
-    const list = [...byVer(all.filter(isLite)), ...byVer(all.filter(n => !isLite(n)))];
-    if (list.length) { gem.models = list; store.set('gemModels2', JSON.stringify(list)); }
-    fillModelPicker();
-    return gem.models;
-  }
-
-  // Flash-Lite first (fastest); Flash models only as a backup if every Lite model is busy
-  function fastOrder() { return [...gem.models.filter(isLite), ...gem.models.filter(m => !isLite(m))]; }
-  // Trading Game: the long-established gemini-2.5-flash first (newest models are the busiest), then other Flash models
-  function flashOrder() {
-    const full = gem.models.filter(m => !isLite(m));
-    const first = full.find(m => m === 'gemini-2.5-flash') || full[0];
-    return [first, ...full.filter(m => m !== first), ...gem.models.filter(isLite)].filter(Boolean);
-  }
-  function fillModelPicker() {}
-
-  // The first model in the list that isn't cooling down and is under its per-minute budget
-  function pickModel(order) {
-    const t = Date.now();
-    for (const m of order) {
-      if ((gem.cooldown[m] || 0) > t) continue;
-      const recent = (gem.sent[m] || []).filter(x => t - x < 60000);
-      gem.sent[m] = recent;
-      if (recent.length < PER_MINUTE) return m;
-    }
-    return null;
-  }
-  function nextFreeIn() {
-    const t = Date.now();
-    return Math.max(0, Math.min(...gem.models.map(m => {
-      const recent = (gem.sent[m] || []).filter(x => t - x < 60000);
-      return Math.max(gem.cooldown[m] || 0, recent.length < PER_MINUTE ? t : recent[0] + 60000);
-    })) - t);
-  }
-
-  // Send, moving down the list when a model is at its limit, overloaded ("high demand") or unavailable
-  async function callWithFallback(b64, signal, opts = {}) {
-    const order = opts.flash ? flashOrder() : fastOrder();
-    let retriedBusy = false;
-    for (let attempt = 0; attempt < order.length + 2; attempt++) {
-      const model = pickModel(order);
-      if (!model) { const e = new Error('All free Gemini allowances used for this minute'); e.status = 429; e.retryMs = nextFreeIn(); throw e; }
-      try {
-        return { out: await geminiCall(model, b64, signal, opts), model };
-      } catch (e) {
+  async function ask(b64, signal) {
+    let lastErr;
+    for (const m of models) {
+      if ((cooldown[m] || 0) > Date.now()) continue;
+      try { return { out: await callModel(m, b64, signal), model: m }; }
+      catch (e) {
         if (e.name === 'AbortError') throw e;
-        if (e.status === 429) { gem.cooldown[model] = Date.now() + (e.retryMs || 30000); continue; }
-        if (e.status === 500 || e.status === 503 || /overloaded|high demand|unavailable/i.test(e.message)) {
-          if (!retriedBusy) { retriedBusy = true; await new Promise(r => setTimeout(r, 400)); continue; }   // one quick retry
-          gem.cooldown[model] = Date.now() + 60000; retriedBusy = false; continue;                          // then next model
-        }
-        if (e.status === 404 || /not found|not supported/i.test(e.message)) {
-          gem.cooldown[model] = Date.now() + 3600e3;
-          if (attempt === 0) { try { await loadModels(); } catch (_) {} }
-          continue;
-        }
+        lastErr = e;
+        if (e.status === 429 || e.status >= 500) { cooldown[m] = Date.now() + (e.status === 429 ? e.retryMs : 30000); continue; }
+        if (e.status === 404) { cooldown[m] = Date.now() + 3600e3; continue; }
         throw e;
       }
     }
-    const e = new Error('No Gemini model available right now'); e.status = 503; e.retryMs = 3000; throw e;
+    throw lastErr || Object.assign(new Error('All models busy — try again in a few seconds'), { status: 429 });
   }
 
-  // Turn what Gemini read into an answer: exact on the device for calculations, P&L, trading and Higher or Lower
-  function answerFrom(out) {
-    const kind = String(out.kind || (out.expr ? 'calc' : '')).toLowerCase();
-    const ans = String(out.answer || '').trim().replace(/^[a-z]\s*=\s*/i, '').replace(/\s*\(≈.*\)\s*$/, '');
-    let exact = null;
-    if (window.EquationSolver) {
-      if (kind === 'calc') exact = EquationSolver.solveExpr(String(out.expr || ''));
-      else if (/^(pnl|trade|hilo)$/.test(kind) || /settles at|netting you|you made|you lost|market maker|trading phase|bid|ask|you (sold|bought)|player \d (bought|sold)|p&l|profit/i.test(String(out.text || '')))
-        exact = EquationSolver.solveGame(out);
-    }
-    const looksPnl = kind === 'pnl' || /you (sold|bought)|player \d (bought|sold)|netting you|p&l|profit|loss|report/i.test(String(out.text || ''));
-    if (!exact && looksPnl) return { kind, e: { input: 'Couldn\'t work out the P&L from this picture — check What Gemini read', kind: 'game', answer: 'Press again' }, exact: true };
-    return { kind, e: exact || (ans && kind !== 'none' ? { input: 'Gemini', kind: 'gemini', answer: ans } : null), exact: !!exact };
-  }
-
-  async function ask() {
-    if (!gem.key) { gemStatus('add your key'); $('gemKey').focus(); return; }
-    if (gem.abort) gem.abort.abort();                         // a newer press replaces one still in flight
-    const ctrl = new AbortController();
-    gem.abort = ctrl; gem.busy = true; gem.sentAt = now();
-    const n = ++gem.count;
-    setStatus(`Question #${n}: asking Gemini…`, 'busy');
-    gemStatus(`sending #${n}…`);
+  // ---------- one press = one photo = one answer ----------
+  let controller = null, count = 0;
+  async function press() {
+    if (!stream || !video.videoWidth) return;
+    if (!key()) { setStatus('Add your Gemini key first'); return; }
+    if (controller) controller.abort();
+    const ctrl = controller = new AbortController();
+    busy = true;
+    const n = ++count, t0 = now();
+    setStatus(`#${n}: asking Gemini…`, 'busy');
     try {
-      // One fast Flash-Lite request: it transcribes the screen; the iPad works the answer out
-      const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
-      if (gem.abort !== ctrl) return;
-      showGemError('');
+      const { out, model } = await ask(photo(), ctrl.signal);
+      if (controller !== ctrl) return;
+      $('err').hidden = true;
       $('readBox').hidden = false;
-      $('readText').textContent = (out.text ? out.text + '\n\n' : '') + JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => k !== 'text')));
-      const r = answerFrom(JSON.parse(JSON.stringify(out)));
-      if (!r.e) { gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return; }
-      const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
-      showAnswer(r.e, secs, model);
-      $('modelUsed').textContent = model;
-      gemStatus(`#${n} answered in ${secs} s`);
-      setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
+      $('read').textContent = (out.text || '(no text)') + '\n\n' + JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => k !== 'text')));
+      const r = window.Game.solveScreen(JSON.parse(JSON.stringify(out)));
+      const secs = ((now() - t0) / 1000).toFixed(1);
+      if (!r) { show('No question found', '', secs, model, true); speak('no question'); setStatus('No question found — aim at the screen and press again', 'on'); return; }
+      show(r.answer, r.input === 'Gemini' ? '' : r.input, secs, model, r.answer === 'Press again');
+      speak(r.answer);
+      setStatus(`Answered #${n} in ${secs} s`, 'on');
     } catch (e) {
       if (e.name === 'AbortError') return;
-      if (e.status === 429) {
-        gem.waitUntil = now() + (e.retryMs || 5000);
-        const s = Math.ceil((e.retryMs || 5000) / 1000);
-        gemStatus(`free limit reached · ${s} s`);
-        setStatus(`Gemini's free limit is used up — try again in ${s} s`);
-      } else if (isKeyError(e.message) || e.status === 401 || e.status === 403) {
-        showGemError(e.message); gemStatus('key problem — see message'); setStatus('Gemini key problem — see the Gemini panel');
-      } else {
-        showGemError(e.message); gemStatus('error — press again'); setStatus('Gemini is busy — press again');
-      }
+      $('err').hidden = false; $('err').textContent = 'Gemini said: ' + e.message;
+      setStatus(e.status === 429 ? 'Gemini is at its free limit — press again in a few seconds' : 'Something went wrong — press again');
     } finally {
-      if (gem.abort === ctrl) { gem.busy = false; gem.abort = null; }
+      if (controller === ctrl) { controller = null; busy = false; }
     }
   }
 
-  function showAnswer(e, secs, model) {
-    const body = $('answerBody');
-    body.innerHTML = '';
-    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
-    const a = document.createElement('div'); a.className = 'a' + (/^✗|^no /.test(e.answer) ? ' bad' : '');
-    if (e.answer.length > 14) a.style.fontSize = '1.6rem';
-    a.textContent = e.answer;
-    const t = document.createElement('div'); t.className = 't'; t.textContent = `${secs} s · ${model}`;
-    body.append(q, a, t);
-    $('answerPanel').classList.remove('new'); void $('answerPanel').offsetWidth; $('answerPanel').classList.add('new');
-    $('answerMeta').textContent = new Date().toLocaleTimeString();
-    if (navigator.vibrate) navigator.vibrate(40);
-    speak(e.answer);
+  function show(answer, working, secs, model, warn) {
+    const a = $('ans');
+    a.removeAttribute('style');
+    a.className = 'ans' + (warn ? ' warn' : answer.length > 12 ? ' long' : '');
+    a.textContent = answer;
+    $('work').textContent = working || '';
+    $('meta').textContent = `${secs} s · ${model}`;
     const li = document.createElement('li');
-    li.innerHTML = `${new Date().toLocaleTimeString()}  `;
-    const b = document.createElement('b'); b.textContent = e.kind === 'gemini' ? e.answer : `${e.input.length > 70 ? e.input.slice(0, 67) + '…' : e.input}  →  ${e.answer}`;
-    li.append(b, document.createTextNode(`  (${secs} s)`));
-    $('history').prepend(li);
-    while ($('history').children.length > 12) $('history').lastChild.remove();
-    $('historyPanel').hidden = false;
+    li.innerHTML = new Date().toLocaleTimeString() + ' ';
+    const b = document.createElement('b'); b.textContent = answer; li.append(b, document.createTextNode(working ? '  ' + working : ''));
+    $('hist').prepend(li);
+    while ($('hist').children.length > 15) $('hist').lastChild.remove();
+    $('histPanel').hidden = false;
   }
 
-  function speak(answer) {
-    const a = String(answer || '').replace(/(\d+\.\d{3})\d+/g, '$1')
-      .replace(/^-/, 'minus ').replace(/[−]/g, ' minus ').replace(/[\/⁄]/g, ' over ').replace(/\s+/g, ' ');
-    speakText(a);
-  }
-  function speakText(a) {
-    if (!gem.speak || !window.speechSynthesis) return;
+  // ---------- read aloud + earphone button ----------
+  const speakOn = () => store.get('speak') !== '0';
+  function speak(text) {
+    if (!speakOn() || !window.speechSynthesis) return;
+    const t = String(text).replace(/^\+/, 'plus ').replace(/^-/, 'minus ').replace(/(\d)\/(\d)/g, '$1 over $2');
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(a); u.rate = 1.05;
+    const u = new SpeechSynthesisUtterance(t); u.rate = 1.05;
+    u.onend = () => { if (silent && silent.paused && stream) silent.play().catch(() => {}); };
     speechSynthesis.speak(u);
-    u.onend = () => { if (silentAudio && silentAudio.paused && stream) silentAudio.play().catch(() => {}); };
   }
-
-  // =====================================================================
-  //  Earphone button (play/pause) and sound unlocking
-  // =====================================================================
-  let silentAudio = null;
-  function silentWavUrl() {
-    const rate = 8000, n = rate, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
-    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-    w(36, 'data'); v.setUint32(40, n * 2, true);
-    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-  }
-  function askNow() {
-    if (!stream || !video.videoWidth) return;
-    ask();
-    if (silentAudio && silentAudio.paused) silentAudio.play().catch(() => {});
-  }
-  function unlockAudio() {
-    if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
+  // Safari only passes earphone buttons to a page that is playing sound, so a silent clip loops quietly
+  let silent = null;
+  function unlockSound() {
+    if (window.speechSynthesis && speakOn()) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
     if (!('mediaSession' in navigator)) return;
-    if (!silentAudio) {
-      silentAudio = new Audio(silentWavUrl());
-      silentAudio.loop = true;
-      try { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Camera scanner', artist: 'Press play/pause to ask Gemini' }); } catch (e) {}
-      ['play', 'pause', 'nexttrack', 'previoustrack'].forEach(a => { try { navigator.mediaSession.setActionHandler(a, askNow); } catch (e) {} });
+    if (!silent) {
+      const rate = 8000, n = rate, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+      const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+      v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+      w(36, 'data'); v.setUint32(40, n * 2, true);
+      silent = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+      silent.loop = true;
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Practice Answers', artist: 'Press play/pause to ask' }); } catch (e) {}
+      ['play', 'pause', 'nexttrack', 'previoustrack'].forEach(a => { try { navigator.mediaSession.setActionHandler(a, () => { press(); if (silent.paused) silent.play().catch(() => {}); }); } catch (e) {} });
     }
-    silentAudio.play().catch(() => {});
+    silent.play().catch(() => {});
   }
 
-  // =====================================================================
-  //  Controls
-  // =====================================================================
-  $('gemKey').value = gem.key;
-  $('gemSpeak').checked = gem.speak;
-  $('gemLevel').value = gem.level;
-  $('gemLevel').onchange = () => { gem.level = $('gemLevel').value; store.set('gemLevelLite2', gem.level); gem.thinkMode = ''; };
-  $('rules').value = gem.rules;
-  $('rulesSave').onclick = () => { gem.rules = $('rules').value; store.set('gemRules', gem.rules); $('rulesSaved').textContent = 'saved ✓'; };
-  $('rulesReset').onclick = () => { $('rules').value = DEFAULT_RULES; gem.rules = DEFAULT_RULES; store.set('gemRules', DEFAULT_RULES); $('rulesSaved').textContent = 'defaults restored ✓'; };
-  $('rules').oninput = () => { $('rulesSaved').textContent = 'not saved yet'; };
-  gemStatus(gem.key ? 'ready' : 'add your key');
-
-  startBtn.onclick = () => { if (stream) stopCamera(); else { unlockAudio(); startCamera(); } };
-  $('placeholder').onclick = () => { if (!stream) startBtn.click(); };
-  askBtn.onclick = askNow;
-  flipBtn.onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
-
-  $('gemSave').onclick = async () => {
-    gem.key = $('gemKey').value.replace(/\s+/g, '');
-    $('gemKey').value = gem.key;
-    store.set('gemKey', gem.key);
-    unlockAudio();
-    if (!gem.key) { gemStatus('add your key'); return; }
-    gemStatus('testing key…'); showGemError('');
-    const t0 = now();
+  // ---------- controls ----------
+  $('start').onclick = () => { unlockSound(); startCamera(); };
+  $('stopBtn').onclick = () => stopCamera();
+  $('askBtn').onclick = press;
+  $('key').value = key();
+  $('keyStatus').textContent = key() ? 'saved' : 'add your key';
+  $('speakChk').checked = speakOn();
+  $('speakChk').onchange = () => { store.set('speak', $('speakChk').checked ? '1' : '0'); if ($('speakChk').checked) speak('Answers will be read aloud'); };
+  $('saveKey').onclick = async () => {
+    const k = $('key').value.replace(/\s+/g, '');
+    $('key').value = k; store.set('gemKey', k);
+    unlockSound();
+    if (!k) { $('keyStatus').textContent = 'add your key'; return; }
+    $('keyStatus').textContent = 'testing…'; $('err').hidden = true;
     try {
-      await loadModels();
-      const { model } = await callWithFallback(null);
-      gemStatus(`key works ✓ (${model}, ${((now() - t0) / 1000).toFixed(1)} s)`); showGemError('');
-      if (stream) setStatus('Ready — press the button to ask', 'on');
+      await listModels();
+      const { model } = await ask(null);
+      $('keyStatus').textContent = 'works ✓ (' + model + ')';
+      if (stream) setStatus('Ready — press play/pause or Ask', 'on');
     } catch (e) {
-      if (e.status === 429) gemStatus('key works ✓ (free limit busy for a moment)');
-      else { gemStatus(isKeyError(e.message) || e.status === 401 || e.status === 403 ? 'key problem — see message' : 'request problem — see message'); showGemError(e.message); }
+      $('keyStatus').textContent = e.status === 429 ? 'works ✓ (busy for a moment)' : 'problem — see message';
+      if (e.status !== 429) { $('err').hidden = false; $('err').textContent = 'Gemini said: ' + e.message; }
     }
   };
-  $('gemSpeak').onchange = () => {
-    gem.speak = $('gemSpeak').checked; store.set('gemSpeak', gem.speak ? '1' : '0');
-    if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('Answers will be read aloud'));
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !stream) return;
-    const t = stream.getVideoTracks()[0];
-    if (!t || t.readyState === 'ended') startCamera();
-    else { video.play().catch(() => {}); if (silentAudio && silentAudio.paused) silentAudio.play().catch(() => {}); }
-  });
 })();
 </script>
 </body>
