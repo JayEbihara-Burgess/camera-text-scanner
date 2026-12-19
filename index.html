@@ -132,7 +132,7 @@
           <label>Thinking <select id="gemLevel"><option value="off">Off (fastest)</option><option value="low">Low</option></select></label>
           <span id="modelUsed"></span>
         </div>
-        <p class="hint">Flash-Lite reads the screen; calculations, P&amp;L, Trading Game decisions and Higher or Lower are then worked out exactly on the iPad using your rules.</p>
+        <p class="hint">Mental maths and Higher or Lower: Flash-Lite (fast). Trading Game: Gemini Flash reads the screen. The answers are then worked out exactly on the iPad using your rules. "Thinking" applies to Flash-Lite.</p>
         <p class="hint err" id="gemError" hidden></p>
         <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
           Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
@@ -153,7 +153,7 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="solver.js"></script>
+<script src="solver.js?v=1797715873"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -326,17 +326,22 @@
     '{"kind":"calc","expr": a plain calculator expression using + - * / ^ ( ) and decimals — fractions as (a/b), ÷ as /, × as *, ' +
     'percentages like 40%*580 for "40% of 580", an equation keeps its = sign e.g. 3*x+4=19}\n' +
     '2. Trading Game, reporting profit/loss after the market settles (or a round summary asking for my P&L): ' +
-    '{"kind":"pnl","role":"maker" if I was the market maker (I quoted a bid and ask) else "taker",' +
+    '{"kind":"pnl","me": the player marked "You" (e.g. "Player 3"),"maker": the player labelled "Market Maker" (e.g. "Player 2"),' +
+    '"role":"maker" only if the player marked "You" is the market maker, otherwise "taker",' +
     '"settle": the value the market SETTLES at ("the market settles at 23", "True value", "actual realization") — NEVER the "Fair value",' +
     '"bid": my quoted bid if I was market maker else null,"ask": my quoted ask if I was market maker else null,' +
     '"trades":[every trade in this round, each {"by":"me" if I made the trade myself, "bot" if another player traded against my quote,' +
     '"action":"buy" or "sell" exactly as written for that player,"units":number,"price": the trade price if printed, otherwise null,' +
     '"shown": ONLY if the screen literally prints this trade\'s result for me ("you made 12" = 12, "you lost 10" = -10, "netting you +24" = 24, ' +
     '"netting you -5" = -5); if no result is printed next to the trade use null, never 0}]}\n' +
-    '3. Trading Game, before settlement (I must quote, or decide to buy/sell): {"kind":"trade","role":"maker" or "taker",' +
+    '3. Trading Game, before settlement (I must quote, or decide to buy/sell): {"kind":"trade",' +
+    '"me": the player marked "You" (e.g. "Player 3"),"maker": the player labelled "Market Maker" (e.g. "Player 2"),' +
+    '"role":"maker" only if the player marked "You" is the market maker (I am asked to enter a bid and ask), ' +
+    'otherwise "taker" (I can buy, sell or skip against someone else\'s bid/ask),' +
     '"faceup":[value of EVERY face-up card on the table, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of face-down/unrevealed cards,' +
     '"event":"high10" if only cards 10 or higher remain, "low7" if only 7 or lower, otherwise "none",' +
-    '"bid": the bid shown or null,"ask": the ask shown or null,"minSpread": the minimum spread allowed or null}\n' +
+    '"bid": the market maker\'s bid shown (as taker) or null,"ask": the market maker\'s ask shown (as taker) or null,' +
+    '"minSpread": the minimum spread allowed or null}\n' +
     '4. Higher or Lower: {"kind":"hilo","deck":13 or 52 (13 = one of each card),"showing": the current card as 1–13 (A=1, J=11, Q=12, K=13),' +
     '"turned":[every card already turned before the showing one, as 1–13; use the "Turned so far" row if shown; do not include the showing card],' +
     '"mode":"grow" or "target","targetStatus":"behind","on track","close","reached" or null}\n' +
@@ -347,7 +352,12 @@
   const ver = n => (String(n).match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
   const isLite = m => /lite/.test(m);
 
-  function thinkingConfigFor(model, level) {
+  function thinkingConfigFor(model, level, flash) {
+    if (flash) {                                                          // Gemini Flash: low thinking
+      if (gem.noThinkingCfg) return null;
+      if (gem.thinkMode === 'budget' || ver(model) < 3) return { thinkingBudget: 512 };
+      return { thinkingLevel: 'low' };
+    }
     if (gem.noThinkingCfg) return null;
     if (level !== 'low') return { thinkingBudget: 0 };                         // off = fastest
     if (gem.thinkMode === 'budget' || ver(model) < 3) return { thinkingBudget: 512 };
@@ -365,9 +375,9 @@
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
     const req = { contents: [{ role: 'user', parts }] };
     if (c < 3) {
-      req.generationConfig = { temperature: 0, maxOutputTokens: gem.level === 'low' ? 2048 : 700 };
+      req.generationConfig = { temperature: 0, maxOutputTokens: (opts.flash || gem.level === 'low') ? 4096 : 700 };
       if (c < 2) req.generationConfig.responseMimeType = 'application/json';
-      const tc = thinkingConfigFor(model, gem.level); if (tc) req.generationConfig.thinkingConfig = tc;
+      const tc = thinkingConfigFor(model, gem.level, opts.flash); if (tc) req.generationConfig.thinkingConfig = tc;
     }
     if (c < 1 && rules) req.systemInstruction = { parts: [{ text: rules }] };
     (gem.sent[model] = gem.sent[model] || []).push(Date.now());
@@ -380,7 +390,7 @@
     if (!res.ok) {
       const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
       if (res.status === 400 && /thinking/i.test(msg)) {
-        if (gem.level === 'low' && gem.thinkMode !== 'budget') { gem.thinkMode = 'budget'; return geminiCall(model, b64, signal, opts); }
+        if ((opts.flash || gem.level === 'low') && gem.thinkMode !== 'budget') { gem.thinkMode = 'budget'; return geminiCall(model, b64, signal, opts); }
         if (!gem.noThinkingCfg) { gem.noThinkingCfg = true; return geminiCall(model, b64, signal, opts); }
       }
       // Format rejected (not the key, not the model): step down to a simpler request and try again
@@ -415,6 +425,12 @@
 
   // Flash-Lite first (fastest); Flash models only as a backup if every Lite model is busy
   function fastOrder() { return [...gem.models.filter(isLite), ...gem.models.filter(m => !isLite(m))]; }
+  // Trading Game: the long-established gemini-2.5-flash first (newest models are the busiest), then other Flash models
+  function flashOrder() {
+    const full = gem.models.filter(m => !isLite(m));
+    const first = full.find(m => m === 'gemini-2.5-flash') || full[0];
+    return [first, ...full.filter(m => m !== first), ...gem.models.filter(isLite)].filter(Boolean);
+  }
   function fillModelPicker() {}
 
   // The first model in the list that isn't cooling down and is under its per-minute budget
@@ -438,7 +454,7 @@
 
   // Send, moving down the list when a model is at its limit, overloaded ("high demand") or unavailable
   async function callWithFallback(b64, signal, opts = {}) {
-    const order = fastOrder();
+    const order = opts.flash ? flashOrder() : fastOrder();
     let retriedBusy = false;
     for (let attempt = 0; attempt < order.length + 2; attempt++) {
       const model = pickModel(order);
@@ -463,6 +479,18 @@
     const e = new Error('No Gemini model available right now'); e.status = 503; e.retryMs = 3000; throw e;
   }
 
+  // Turn what Gemini read into an answer: exact on the device for calculations, P&L, trading and Higher or Lower
+  function answerFrom(out) {
+    const kind = String(out.kind || (out.expr ? 'calc' : '')).toLowerCase();
+    const ans = String(out.answer || '').trim().replace(/^[a-z]\s*=\s*/i, '').replace(/\s*\(≈.*\)\s*$/, '');
+    let exact = null;
+    if (window.EquationSolver) {
+      if (kind === 'calc') exact = EquationSolver.solveExpr(String(out.expr || ''));
+      else if (/^(pnl|trade|hilo)$/.test(kind)) exact = EquationSolver.solveGame(out);
+    }
+    return { kind, e: exact || (ans && kind !== 'none' ? { input: 'Gemini', kind: 'gemini', answer: ans } : null), exact: !!exact };
+  }
+
   async function ask() {
     if (!gem.key) { gemStatus('add your key'); $('gemKey').focus(); return; }
     if (gem.abort) gem.abort.abort();                         // a newer press replaces one still in flight
@@ -471,29 +499,40 @@
     const n = ++gem.count;
     setStatus(`Question #${n}: asking Gemini…`, 'busy');
     gemStatus(`sending #${n}…`);
-    try {
-      const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
+    const b64 = snapshotJpeg();
+    // Both start at once. Flash-Lite answers mental maths and Higher or Lower fast;
+    // Gemini Flash (low thinking) reads the Trading Game and anything Flash-Lite can't make out.
+    const flashCtrl = new AbortController();
+    ctrl.signal.addEventListener('abort', () => flashCtrl.abort());
+    const flashP = callWithFallback(b64, flashCtrl.signal, { flash: true });
+    flashP.catch(() => {});
+    const finish = (e, model) => {
       if (gem.abort !== ctrl) return;
       showGemError('');
-      const kind = String(out.kind || (out.expr ? 'calc' : '')).toLowerCase();
-      const ans = String(out.answer || '').trim().replace(/^[a-z]\s*=\s*/i, '').replace(/\s*\(≈.*\)\s*$/, '');
-      if (kind === 'none' || (!ans && !out.expr)) {
-        gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return;
-      }
-      // Worked out exactly on the device from what Gemini read: calculations, P&L, trading decisions, Higher or Lower.
-      // Gemini's own answer is used only for anything else, or if something it read is missing.
-      let exact = null;
-      if (window.EquationSolver) {
-        if (kind === 'calc') exact = EquationSolver.solveExpr(String(out.expr || ''));
-        else if (/^(pnl|trade|hilo)$/.test(kind)) exact = EquationSolver.solveGame(out);
-      }
-      if (!exact && !ans) { gemStatus(`#${n}: couldn't read it`); setStatus('Couldn\'t read the question — point the camera at it and press again', 'on'); speakText('try again'); return; }
-      const e = exact || { input: 'Gemini', kind: 'gemini', answer: ans };
       const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
       showAnswer(e, secs, model);
       $('modelUsed').textContent = model;
       gemStatus(`#${n} answered in ${secs} s`);
       setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
+    };
+    try {
+      let lite = null;
+      try { lite = await callWithFallback(b64, ctrl.signal); } catch (err) { if (err.name === 'AbortError') throw err; }
+      if (gem.abort !== ctrl) return;
+      if (lite) {
+        const r = answerFrom(lite.out);
+        if (r.e && r.exact && (r.kind === 'calc' || r.kind === 'hilo')) { flashCtrl.abort(); return finish(r.e, lite.model); }
+      }
+      setStatus(`Question #${n}: reading the game with Gemini Flash…`, 'busy');
+      gemStatus(`Flash reading #${n}…`);
+      let flash = null;
+      try { flash = await flashP; } catch (err) { if (err.name === 'AbortError') throw err; if (!lite) throw err; }
+      if (gem.abort !== ctrl) return;
+      const r = flash ? answerFrom(flash.out) : { e: null };
+      if (r.e) return finish(r.e, flash.model);
+      const rl = lite ? answerFrom(lite.out) : { e: null };          // Flash had nothing: fall back to Flash-Lite
+      if (rl.e) return finish(rl.e, lite.model);
+      gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question');
     } catch (e) {
       if (e.name === 'AbortError') return;
       if (e.status === 429) {

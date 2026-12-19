@@ -280,8 +280,16 @@
     return { input: info, kind: 'game', answer: `${dir} ${Math.floor(f * 100 + 1e-9)}%` };
   }
 
+  // Work out my role from the player marked "You" and the player labelled "Market Maker", when both were read
+  function fixRole(o) {
+    const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (o && o.me && o.maker) o.role = norm(o.me) === norm(o.maker) ? 'maker' : 'taker';
+    return o;
+  }
+
   function solveGame(o) {
     try {
+      fixRole(o);
       const k = String(o && o.kind || '').toLowerCase();
       if (k === 'pnl') return pnl(o);
       if (k === 'trade') return trade(o);
