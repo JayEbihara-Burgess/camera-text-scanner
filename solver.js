@@ -21,6 +21,8 @@
       .replace(/²/g, '^2').replace(/³/g, '^3')
       .replace(/π/g, 'pi')
       .replace(/√\s*(\d+(?:\.\d+)?|\([^)]*\))/g, 'sqrt($1)')
+      .replace(/(\d+(?:\.\d+)?)\s*%/g, '($1*0.01)')                // 20% -> (20*0.01)
+      .replace(/\)\s*of\b/gi, ')*')                                  // "20% of 190"
       .replace(/[[{]/g, '(').replace(/[\]}]/g, ')')
       .replace(/[?？]/g, '')
       .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')       // 1,000 -> 1000
@@ -75,7 +77,7 @@
     return dec;
   }
 
-  const pretty = s => s.replace(/\((\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\)/g, '$1⁄$2').replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\s+/g, ' ')
+  const pretty = s => s.replace(/\((\d+(?:\.\d+)?)\*0\.01\)/g, '$1%').replace(/\((\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\)/g, '$1⁄$2').replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\s+/g, ' ')
     .replace(/ ?\^ ?/g, '^').replace(/-/g, '−').replace(/sqrt/g, '√').trim();
 
   // ---------- solving ----------
