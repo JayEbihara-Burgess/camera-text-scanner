@@ -361,10 +361,25 @@
     return null;
   }
 
+  // Card positions ["J", "hidden", "3"] -> face-up values and the face-down count
+  const RANKV = { A: 14, K: 13, Q: 12, J: 11 };
+  function fromSlots(out) {
+    if (!Array.isArray(out.slots) || !out.slots.length) return out;
+    const cards = [], hid = [];
+    out.slots.forEach(x => {
+      const v = String(x).trim().toUpperCase().replace(/^1$/, 'A');
+      if (/HIDDEN|DOWN|BACK|^\?$/.test(v)) hid.push(1);
+      else if (RANKV[v[0]] && v.length <= 2 && !/^10/.test(v)) cards.push(RANKV[v[0]]);
+      else if (+v >= 2 && +v <= 10) cards.push(+v);
+    });
+    if (cards.length + hid.length === out.slots.length) { out.cards = cards; out.hidden = hid.length; }
+    return out;
+  }
+
   // One entry point: Gemini's reading of the screen in, the answer out
   const TRADING = /settles at|netting you|you made|you lost|market maker|trading phase|\bbid\b|\bask\b|you (sold|bought)|player \d (bought|sold)|profit|loss/i;
   function solveScreen(out) {
-    out = out || {};
+    out = fromSlots(out || {});
     const g = String(out.game || out.kind || '').toLowerCase();
     const text = String(out.text || '');
     if (g === 'none' && !text.trim()) return null;
@@ -380,7 +395,7 @@
     return null;
   }
 
-  const api = { solveExpr, solveGame, solveScreen, fmt };
+  const api = { solveExpr, solveGame, solveScreen, fromSlots, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

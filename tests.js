@@ -28,6 +28,13 @@ const cases = [
   ['Taker, quote not read → no guess', 'Press again', { game: 'trading', cards: [2, 13], hidden: 1, text: 'Round 1\nPlayer 3 You\nBuy Sell Skip' }],
   ['I am MM, 2 up, 2 down → FV 18', '17 at 19', { game: 'trading', cards: [2], hidden: 2, text: 'Player 3 You Market Maker\nSet your bid and ask.' }],
   ['I am MM (Gemini field), 2 + K up → FV 23', '22 at 24', { game: 'trading', cards: [2, 13], hidden: 1, youAreMaker: true, text: 'Round 2 Player 3 You Budget: 500' }],
+  // ---- This game (card positions) ----
+  ['R1: all 3 down, 21/23 → skip', 'Skip', { game: 'trading', slots: ['hidden', 'hidden', 'hidden'], bid: 21, ask: 23, youAreMaker: false, text: 'Player 2 You\nTrading phase: You can buy, sell, or skip.' }],
+  ['R2: J up, 8 down, 3 up, I am MM → 21 at 23', '21 at 23', { game: 'trading', slots: ['J', 'hidden', '3'], youAreMaker: true, text: 'Player 2 You Market Maker\nSet your bid and ask.' }],
+  ['R2 even if "cards" missed the J', '21 at 23', { game: 'trading', slots: ['J', 'hidden', '3'], cards: [3], hidden: 2, youAreMaker: true, text: 'Set your bid and ask.' }],
+  ['R3: 8 up, 2 down, A up, 21/23 → buy 10', 'Buy 10', { game: 'trading', slots: ['8', 'hidden', 'A'], bid: 21, ask: 23, youAreMaker: false, budget: 502, text: 'Trading phase: You can buy, sell, or skip.' }],
+  ['R4: 10 down, 3 down, K up, 25/27 → buy 5', 'Buy 5', { game: 'trading', slots: ['hidden', 'hidden', 'K'], bid: 25, ask: 27, youAreMaker: false, budget: 512, text: 'Trading phase: You can buy, sell, or skip.' }],
+  ['R4 P&L at the reveal', '-5', { game: 'trading', slots: ['10', '3', 'K'], text: 'You bought 5 units at 27.\nWhat was your profit or loss this round?' }],
   // ---- Higher or Lower ----
   ['Hi-Lo 9, gone 2 5 J', 'Lower 33%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11] }],
   ['Hi-Lo 7, left A 4 8 Q K', 'Higher 20%', { game: 'hilo', deck: 13, showing: 7, turned: [2, 3, 5, 6, 9, 10, 11] }],
