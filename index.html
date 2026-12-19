@@ -191,6 +191,9 @@
     askBtn.disabled = flipBtn.disabled = false; askBtn.classList.add('primary');
     clearInterval(watchdog);
     watchdog = setInterval(checkCamera, 2000);
+    setTimeout(() => {
+      if (stream && !video.videoWidth) setStatus('No picture from the camera — close any other tab or app using it, then tap Stop and Start');
+    }, 3000);
     setStatus(gem.key ? 'Ready — press the button to ask' : 'Add your Gemini key to start', gem.key ? 'on' : '');
   }
 
@@ -225,17 +228,31 @@
       video.requestVideoFrameCallback(tick);
     }
     const track = stream && stream.getVideoTracks()[0];
-    if (track) track.addEventListener('ended', () => restartCamera());
+    if (track) {
+      track.addEventListener('ended', () => restartCamera('ended'));
+      // The iPad "mutes" the camera when another tab or app takes it over
+      track.addEventListener('mute', () => setStatus('Camera paused by the iPad — close any other tab or app using the camera'));
+      track.addEventListener('unmute', () => { lastFrameAt = now(); setStatus('Ready — press the button to ask', 'on'); });
+    }
   }
   async function checkCamera() {
-    if (!stream || restarting) return;
+    if (!stream || restarting || document.hidden) return;
     const track = stream.getVideoTracks()[0];
-    if (!track || track.readyState === 'ended') return restartCamera();
+    if (!track || track.readyState === 'ended') return restartCamera('ended');
+    if (track.muted) { setStatus('Camera paused by the iPad — close any other tab or app using the camera'); return; }
     if (video.paused) await video.play().catch(() => {});
-    if (video.requestVideoFrameCallback && now() - lastFrameAt > 4000) return restartCamera();
+    if (video.requestVideoFrameCallback && now() - lastFrameAt > 5000) return restartCamera('frozen');
   }
-  async function restartCamera() {
+  // Restart at most 3 times a minute, so a camera that is busy elsewhere doesn't cause a restart loop
+  let restartTimes = [];
+  async function restartCamera(reason) {
     if (restarting || !stream) return;
+    restartTimes = restartTimes.filter(t => now() - t < 60000);
+    if (restartTimes.length >= 3) {
+      setStatus('Camera keeps stopping — close other tabs/apps using the camera, then tap Stop and Start');
+      return;
+    }
+    restartTimes.push(now());
     restarting = true;
     try { await startCamera(); } finally { restarting = false; }
   }
