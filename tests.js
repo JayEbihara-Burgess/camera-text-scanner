@@ -35,6 +35,8 @@ const cases = [
   ['R3: 8 up, 2 down, A up, 21/23 → buy 10', 'Buy 10', { game: 'trading', slots: ['8', 'hidden', 'A'], bid: 21, ask: 23, youAreMaker: false, budget: 502, text: 'Trading phase: You can buy, sell, or skip.' }],
   ['R4: 10 down, 3 down, K up, 25/27 → buy 5', 'Buy 5', { game: 'trading', slots: ['hidden', 'hidden', 'K'], bid: 25, ask: 27, youAreMaker: false, budget: 512, text: 'Trading phase: You can buy, sell, or skip.' }],
   ['R4 P&L at the reveal', '-5', { game: 'trading', slots: ['10', '3', 'K'], text: 'You bought 5 units at 27.\nWhat was your profit or loss this round?' }],
+  ['Game 2 R2: J up, 4 + 6 down, 27/29 → skip', 'Skip', { game: 'trading', slots: ['hidden', 'hidden', 'J'], bid: 27, ask: 29, youAreMaker: false, text: 'Trading phase: You can buy, sell, or skip.' }],
+  ['Game 2 R4: J + 4 up, 8 down, MM → 22 at 24', '22 at 24', { game: 'trading', slots: ['J', 'hidden', '4'], youAreMaker: true, text: 'Set your bid and ask.' }],
   // ---- Higher or Lower ----
   ['Hi-Lo 9, gone 2 5 J', 'Lower 33%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11] }],
   ['Hi-Lo 7, left A 4 8 Q K', 'Higher 20%', { game: 'hilo', deck: 13, showing: 7, turned: [2, 3, 5, 6, 9, 10, 11] }],

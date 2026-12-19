@@ -97,10 +97,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797721788"></script>
+<script src="game.js?v=1797722014"></script>
 <script>
 (() => {
-  const VERSION = '1797721788';
+  const VERSION = '1797722014';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -264,7 +264,13 @@
     const n = ++count, t0 = now();
     setStatus(`#${n}: asking Gemini…`, 'busy');
     try {
-      const { out, model } = await ask(photo(), ctrl.signal);
+      // Read the same photo twice at once and combine: a picture card missed in one reading is caught by the other
+      const b64 = photo();
+      const reads = await Promise.allSettled([ask(b64, ctrl.signal), ask(b64, ctrl.signal)]);
+      const ok = reads.filter(x => x.status === 'fulfilled').map(x => x.value);
+      if (!ok.length) throw reads[0].reason;
+      const { out, model } = ok[0];
+      if (ok[1]) mergeReads(out, ok[1].out);
       if (controller !== ctrl) return;
       $('err').hidden = true;
       $('readBox').hidden = false;
@@ -293,6 +299,20 @@
     } finally {
       if (controller === ctrl) { controller = null; busy = false; }
     }
+  }
+
+  // Combine two readings of the same photo, card position by card position: a rank beats "hidden"
+  function mergeReads(a, b) {
+    const sa = Array.isArray(a.slots) ? a.slots : null, sb = Array.isArray(b.slots) ? b.slots : null;
+    const isHidden = x => /hidden|down|back|\?/i.test(String(x));
+    if (sa && sb && sa.length === sb.length) {
+      const merged = sa.map((x, i) => isHidden(x) && !isHidden(sb[i]) ? sb[i] : x);
+      if (merged.some((x, i) => x !== sa[i])) { a.slots = merged; a.mergedFromSecondRead = true; }
+    } else if (!sa && sb) a.slots = sb;
+    if ((!Array.isArray(a.cards) || !a.cards.length) && Array.isArray(b.cards)) a.cards = b.cards;
+    for (const k of ['bid', 'ask', 'budget', 'expr', 'showing']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
+    if ((!a.text || a.text.length < 20) && b.text) a.text = b.text;
+    if ((!a.game || a.game === 'none' || a.game === 'other') && b.game && b.game !== 'none') a.game = b.game;
   }
 
   function show(answer, working, secs, model, warn) {
