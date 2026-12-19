@@ -57,6 +57,7 @@
     return Math.abs(x - h1 / k1) < 1e-10 && k1 <= maxDen ? [h1, k1] : null;
   }
 
+  let preferFractions = true;
   function fmt(n) {
     if (typeof n !== 'number') {
       if (n && typeof n.re === 'number') {
@@ -69,11 +70,12 @@
     if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n)).replace('-', '−');
     const dec = String(+n.toPrecision(8)).replace('-', '−');
     const fr = toFraction(Math.abs(n));
-    if (fr && fr[1] > 1 && fr[1] <= 100) return `${n < 0 ? '−' : ''}${fr[0]}/${fr[1]} (≈ ${dec})`;
+    const repeating = fr && (() => { let q = fr[1]; while (q % 2 === 0) q /= 2; while (q % 5 === 0) q /= 5; return q > 1; })();
+    if ((preferFractions || repeating) && fr && fr[1] > 1 && fr[1] <= 100) return `${n < 0 ? '−' : ''}${fr[0]}/${fr[1]} (≈ ${dec})`;
     return dec;
   }
 
-  const pretty = s => s.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\s+/g, ' ')
+  const pretty = s => s.replace(/\((\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\)/g, '$1⁄$2').replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/\s+/g, ' ')
     .replace(/ ?\^ ?/g, '^').replace(/-/g, '−').replace(/sqrt/g, '√').trim();
 
   // ---------- solving ----------
@@ -168,6 +170,8 @@
     const stripped = s.replace(FUNC_RE, '');
     if (/[a-zA-Z]{2,}/.test(stripped)) return null;               // words, not maths
     const letters = [...new Set(stripped.match(/[a-zA-Z]/g) || [])];
+    // Only answer with fractions when the question itself has division or fractions
+    preferFractions = /\//.test(s);
     const parts = s.split('=');
     if (parts.length > 2) return null;
     const lhs = parts[0].trim(), rhs = parts.length === 2 ? parts[1].trim() : null;

@@ -25,7 +25,7 @@
   .viewer { --ar: 4 / 3; --maxh: 62vh; position: relative; margin: 0 auto; background: #000;
     aspect-ratio: var(--ar); width: min(100%, calc(var(--maxh) * (var(--ar))));
     border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
-    isolation: isolate; transform: translateZ(0);   /* makes Safari clip the box shading properly */
+    isolation: isolate;
     touch-action: none; -webkit-user-select: none; user-select: none; }
   @supports (height: 1svh) { .viewer { --maxh: 62svh; } }
   video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -93,6 +93,18 @@
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok);
     margin-right: 6px; animation: blink 1s infinite alternate; }
   @keyframes blink { to { opacity: .25; } }
+  .gemini { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .gemini h2 { font-size: 1rem; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .gemini h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; text-align: right; }
+  .gemini .keyrow { display: flex; gap: 8px; margin-bottom: 10px; }
+  .gemini input[type=password] { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .gemini .keyrow button { padding: 10px 14px; }
+  .gemini .toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .95rem; }
+  .gemini .toggles label { display: flex; align-items: center; gap: 8px; }
+  .gemini input[type=checkbox] { width: 20px; height: 20px; }
+  .gemini .hint { color: var(--muted); font-size: .8rem; margin: 8px 0 0; line-height: 1.45; }
+  .gemini .hint a { color: var(--accent); }
   .history { margin-top: 16px; }
   .history h2 { font-size: 1rem; margin: 0 0 8px; }
   .history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -162,6 +174,21 @@
 
   <div class="side">
 
+  <section class="gemini" id="geminiPanel">
+    <h2>Gemini auto-answer <small id="gemStatus">off</small></h2>
+    <div class="keyrow" id="keyRow">
+      <input type="password" id="gemKey" placeholder="Paste your Gemini API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="gemSave">Save</button>
+    </div>
+    <div class="toggles">
+      <label><input type="checkbox" id="gemOn"> Answer automatically</label>
+      <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
+    </div>
+    <p class="hint" id="gemHint">Hands-free: once it's on, Gemini answers each new question by itself as soon as the camera
+      settles on it. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
+      The key is kept only on this device and sent only to Google.</p>
+  </section>
+
   <section class="solutions">
     <h2>Equations <small id="eqStatus"></small></h2>
     <div id="eqList"><p class="empty">No equation spotted yet.</p></div>
@@ -208,6 +235,7 @@
 
   let stream = null, facing = 'environment', worker = null, workerReady = null;
   const AUTO_SCAN_MS = 2000;
+  const DEBUG = /[?&]debug/.test(location.search);   // open the page with ?debug to log what was read
   let busy = false, live = false, liveTimer = null, lastLiveText = '', lastEqKey = '';
   const history = [];
 
@@ -264,13 +292,15 @@
     startBtn.classList.remove('primary');
     scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = false;
     scanBtn.classList.add('primary');
+    if (gem.on && gem.key) { startGemini(); return; }      // Gemini mode: no on-device reader needed
     getWorker()
-      .then(() => { if (stream) setLive(true); })   // start auto-scanning straight away
+      .then(() => { if (stream && !gem.on) setLive(true); })   // start auto-scanning straight away
       .catch(e => showStatus('Could not load OCR: ' + e.message));
   }
 
   function stopCamera() {
     setLive(false);
+    stopGemini();
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null;
     video.srcObject = null;
@@ -424,6 +454,20 @@
   if (window.ResizeObserver) new ResizeObserver(layoutFrame).observe(viewer);
 
   // ---------- frame capture + preprocessing ----------
+  // iPad Safari has a small limit on total canvas memory. Creating new full-size canvases on every
+  // scan used it up and turned the camera black, so the same few canvases are reused every time.
+  const workCanvas = document.createElement('canvas');
+  const passCanvas = document.createElement('canvas');
+  const zoomCanvas = document.createElement('canvas');
+  const zoomOut = document.createElement('canvas');
+  function sizeCanvas(c, w, h) {
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
+    return c;
+  }
+  const ctxOf = c => c.getContext('2d', { willReadFrequently: true });
+
   function grabFrame() {
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return null;
@@ -434,13 +478,10 @@
       sx = crop.x * vw; sy = crop.y * vh; sw = crop.w * vw; sh = crop.h * vh;
     }
 
-    // Upscale small crops for better recognition
-    const target = Math.min(2000, Math.max(1000, sw));
-    const k = target / sw;
-    const c = document.createElement('canvas');
-    c.width = Math.round(sw * k);
-    c.height = Math.round(sh * k);
-    const ctx = c.getContext('2d', { willReadFrequently: true });
+    // First pass works on a picture at most 1600 px wide (small boxes are enlarged to 1000 px)
+    const k = Math.min(1600 / sw, Math.max(1, 1000 / sw));
+    const c = sizeCanvas(workCanvas, sw * k, sh * k);
+    const ctx = ctxOf(c);
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
 
     // Greyscale + contrast stretch
@@ -459,35 +500,345 @@
     }
     ctx.putImageData(img, 0, 0);
 
-    // Add a white margin so text touching the edge of the box is still read
-    const pad = Math.round(c.height * 0.25);
-    const out = document.createElement('canvas');
-    out.width = c.width + pad * 2;
-    out.height = c.height + pad * 2;
-    const octx = out.getContext('2d');
+    // White margin so text touching the edge of the box is still read
+    const pad = Math.round(Math.min(c.height * 0.15, 120));
+    const out = sizeCanvas(passCanvas, c.width + pad * 2, c.height + pad * 2);
+    const octx = ctxOf(out);
     octx.fillStyle = '#fff';
     octx.fillRect(0, 0, out.width, out.height);
     octx.drawImage(c, pad, pad);
+    return { canvas: out, map: { sx, sy, k, pad, vw, vh } };
+  }
+
+  // ---------- second, close-up pass on the maths line ----------
+  const flat = (data, level) => {
+    if (data[level]) return data[level];
+    const out = [];
+    (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => {
+      if (level === 'lines') out.push(l);
+      else (l.words || []).forEach(w => {
+        if (level === 'words') out.push(w);
+        else (w.symbols || []).forEach(sy => out.push(sy));
+      });
+    })));
     return out;
+  };
+  const median = a => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+
+  function mathScore(t) {
+    const s = (t || '').trim();
+    if (!/\d/.test(s) || /[A-Za-z]{3,}/.test(s)) return 0;
+    let score = 0;
+    if (/=/.test(s)) score += 2;
+    if (/[+×x÷*\/−–—-]/.test(s)) score += 1;
+    return score;
+  }
+
+  // Find the maths on the first pass, including stacked numbers just above and below it (fractions)
+  function findMathRegion(data) {
+    const lines = flat(data, 'lines').filter(l => l.bbox && l.text && l.text.trim());
+    let best = null, bestScore = 0;
+    lines.forEach(l => {
+      const sc = mathScore(l.text);
+      const h = l.bbox.y1 - l.bbox.y0;
+      if (sc > bestScore || (sc === bestScore && sc > 0 && h > best.bbox.y1 - best.bbox.y0)) { best = l; bestScore = sc; }
+    });
+    if (!best) {
+      // No operator was read: stacked fractions often show up as rows of bare numbers.
+      // Take the largest number-only line (the question is usually the biggest text).
+      lines.forEach(l => {
+        const t = l.text.trim();
+        if (!/\d/.test(t) || /[A-Za-z]{2,}|:/.test(t)) return;
+        const h = l.bbox.y1 - l.bbox.y0;
+        if (!best || h > best.bbox.y1 - best.bbox.y0) best = l;
+      });
+      if (!best) return null;
+    }
+    const box = { ...best.bbox };
+    const heights = [best.bbox.y1 - best.bbox.y0];
+    const overlapsX = b => Math.min(b.x1, box.x1) - Math.max(b.x0, box.x0) > 0;
+    // Pull in number-only lines directly above / below (numerators and denominators)
+    let grew = true;
+    while (grew) {
+      grew = false;
+      lines.forEach(l => {
+        const b = l.bbox, h = b.y1 - b.y0, lh = median(heights);
+        if (b.y0 >= box.y0 && b.y1 <= box.y1) return;
+        if (!/\d/.test(l.text) || /[A-Za-z]{2,}/.test(l.text) || !overlapsX(b)) return;
+        const gap = b.y0 >= box.y1 ? b.y0 - box.y1 : box.y0 - b.y1;
+        if (gap < lh * 1.3) {
+          box.x0 = Math.min(box.x0, b.x0); box.x1 = Math.max(box.x1, b.x1);
+          box.y0 = Math.min(box.y0, b.y0); box.y1 = Math.max(box.y1, b.y1);
+          heights.push(h); grew = true;
+        }
+      });
+    }
+    return { box, textH: Math.min(...heights), rows: heights.length };
+  }
+
+  // Cut the maths out of the full-resolution camera picture, enlarge it and make it black on white
+  function zoomImage(region, map) {
+    const { box, textH } = region;
+    const toV = (x, y) => [map.sx + (x - map.pad) / map.k, map.sy + (y - map.pad) / map.k];
+    const hRaw = textH / map.k;
+    let [x0, y0] = toV(box.x0, box.y0), [x1, y1] = toV(box.x1, box.y1);
+    // Leave room around it; stacked maths gets extra width so the + and = beside it are included
+    const my = hRaw * 0.5, mx = hRaw * (region.rows > 1 ? 2 : 0.5);
+    x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my);
+    x1 = Math.min(map.vw, x1 + mx); y1 = Math.min(map.vh, y1 + my);
+    const w = x1 - x0, h = y1 - y0;
+    if (w < 4 || h < 4) return null;
+    const k2 = Math.max(0.5, Math.min(6, 80 / Math.max(hRaw, 1), 2400 / w));
+    const c = sizeCanvas(zoomCanvas, w * k2, h * k2);
+    const ctx = ctxOf(c);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(video, x0, y0, w, h, 0, 0, c.width, c.height);
+
+    // Greyscale, then Otsu threshold to pure black text on white
+    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data, hist = new Array(256).fill(0);
+    for (let i = 0; i < d.length; i += 4) {
+      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      d[i] = g; hist[g]++;
+    }
+    const total = d.length / 4;
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, bestT = 128, bestVar = 0;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue;
+      const wF = total - wB; if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) ** 2;
+      if (v > bestVar) { bestVar = v; bestT = t; }
+    }
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] <= bestT) dark++;
+    const invert = dark > total / 2;          // light text on a dark screen
+    for (let i = 0; i < d.length; i += 4) {
+      let v = d[i] <= bestT ? 0 : 255;
+      if (invert) v = 255 - v;
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+    const pad = 40;
+    const out = sizeCanvas(zoomOut, c.width + pad * 2, c.height + pad * 2);
+    const octx = ctxOf(out);
+    octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);
+    octx.drawImage(c, pad, pad);
+    return out;
+  }
+
+  // ---------- stacked fractions, read by shape ----------
+  // Text recognisers struggle with numbers stacked over a line, so fraction bars are found from the
+  // shapes in the black-and-white close-up, and each numerator / denominator is read on its own.
+  const pieceCanvas = document.createElement('canvas');
+
+  function components(ctx, W, H) {
+    const d = ctx.getImageData(0, 0, W, H).data;
+    const lab = new Uint8Array(W * H), comps = [], stack = [];
+    for (let i = 0; i < W * H; i++) {
+      if (lab[i] || d[i * 4] !== 0) continue;
+      let x0 = W, y0 = H, x1 = 0, y1 = 0, n = 0;
+      lab[i] = 1; stack.push(i);
+      while (stack.length) {
+        const p = stack.pop(), x = p % W, y = (p - x) / W;
+        n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const q = ny * W + nx;
+          if (!lab[q] && d[q * 4] === 0) { lab[q] = 1; stack.push(q); }
+        }
+      }
+      comps.push({ x0, y0, x1: x1 + 1, y1: y1 + 1, n, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    }
+    return comps;
+  }
+  const unionBox = cs => {
+    const b = { x0: Math.min(...cs.map(c => c.x0)), y0: Math.min(...cs.map(c => c.y0)),
+                x1: Math.max(...cs.map(c => c.x1)), y1: Math.max(...cs.map(c => c.y1)) };
+    b.w = b.x1 - b.x0; b.h = b.y1 - b.y0; return b;
+  };
+
+  async function ocrPiece(w, box, psm, whitelist) {
+    const k = Math.max(0.5, Math.min(3, 70 / box.h));
+    const pad = 24;
+    const c = sizeCanvas(pieceCanvas, box.w * k + pad * 2, box.h * k + pad * 2);
+    const ctx = ctxOf(c);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(zoomCanvas, box.x0, box.y0, box.w, box.h, pad, pad, box.w * k, box.h * k);
+    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
+    const r = await w.recognize(c);
+    return (r.data.text || '').replace(/\s+/g, '');
+  }
+
+  async function readByShapes(w) {
+    const W = zoomCanvas.width, H = zoomCanvas.height;
+    const comps = components(ctxOf(zoomCanvas), W, H).filter(c => c.n >= 20);
+    const isBar = c => c.w >= 3 * c.h && c.w >= 12;
+    const used = new Set(), parts = [];
+
+    // Fraction bars: a bar with something directly above and below it
+    comps.filter(isBar).sort((a, b) => b.w - a.w).forEach(b => {
+      if (used.has(b)) return;
+      const inX = c => { const xc = (c.x0 + c.x1) / 2; return xc >= b.x0 - b.w * 0.1 && xc <= b.x1 + b.w * 0.1; };
+      const reach = Math.max(b.w * 1.5, 40);
+      const A = comps.filter(c => !used.has(c) && !isBar(c) && inX(c) && c.y1 <= b.y0 + 1 && b.y0 - c.y1 < reach);
+      const B = comps.filter(c => !used.has(c) && !isBar(c) && inX(c) && c.y0 >= b.y1 - 1 && c.y0 - b.y1 < reach);
+      if (!A.length || !B.length) return;
+      const dot = g => g.length === 1 && g[0].w < b.w * 0.4 && g[0].h < b.w * 0.4;
+      [b, ...A, ...B].forEach(c => used.add(c));
+      if (dot(A) && dot(B)) parts.push({ x: (b.x0 + b.x1) / 2, s: '/' });                 // ÷ sign
+      else parts.push({ x: (b.x0 + b.x1) / 2, frac: true, num: unionBox(A), den: unionBox(B) });
+    });
+    if (!parts.some(p => p.frac)) return null;                // no fractions: normal reading is used
+
+    // "=" is two bars stacked; a lone bar is a minus
+    const bars = comps.filter(c => isBar(c) && !used.has(c));
+    bars.forEach(b => {
+      if (used.has(b)) return;
+      const mate = bars.find(o => o !== b && !used.has(o) &&
+        Math.min(o.x1, b.x1) - Math.max(o.x0, b.x0) > 0.5 * Math.min(o.w, b.w) &&
+        Math.abs((o.y0 + o.y1) / 2 - (b.y0 + b.y1) / 2) < Math.max(b.w, o.w) * 0.8);
+      used.add(b);
+      if (mate) { used.add(mate); parts.push({ x: (b.x0 + b.x1) / 2, s: '=' }); }
+      else parts.push({ x: (b.x0 + b.x1) / 2, s: '-' });
+    });
+
+    // Everything else (+, ×, whole numbers) is grouped left to right and read
+    const rest = comps.filter(c => !used.has(c)).sort((a, b) => a.x0 - b.x0);
+    const mh = median(rest.map(c => c.h)) || 20;
+    const groups = [];
+    rest.forEach(c => {
+      const g = groups[groups.length - 1];
+      if (g && c.x0 - g[g.length - 1].x1 < mh * 0.35) g.push(c); else groups.push([c]);
+    });
+    for (const g of groups) {
+      const box = unionBox(g);
+      const txt = await ocrPiece(w, box, g.length === 1 ? Tesseract.PSM.SINGLE_CHAR : Tesseract.PSM.SINGLE_LINE,
+                                 '0123456789.+-×÷x*()');
+      if (txt) parts.push({ x: (box.x0 + box.x1) / 2, s: txt });
+    }
+    for (const p of parts.filter(p => p.frac)) {
+      const n = await ocrPiece(w, p.num, Tesseract.PSM.SINGLE_LINE, '0123456789.');
+      const d = await ocrPiece(w, p.den, Tesseract.PSM.SINGLE_LINE, '0123456789.');
+      if (!n || !d) return null;
+      p.s = `(${n}/${d})`;
+    }
+    return parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ');
+  }
+
+  // Rebuild the maths from where each symbol sits, so stacked fractions become (a/b)
+  function assembleMaths(data) {
+    const items = flat(data, 'symbols').filter(sy => sy.text && sy.text.trim() && sy.bbox).map(sy => ({
+      t: sy.text.trim(), x0: sy.bbox.x0, x1: sy.bbox.x1, y0: sy.bbox.y0, y1: sy.bbox.y1,
+      xc: (sy.bbox.x0 + sy.bbox.x1) / 2, yc: (sy.bbox.y0 + sy.bbox.y1) / 2
+    }));
+    if (!items.length) return cleanText(data.text);
+    const dh = median(items.filter(i => /\d/.test(i.t)).map(i => i.y1 - i.y0)) || median(items.map(i => i.y1 - i.y0));
+
+    // Group symbols into rows
+    items.sort((a, b) => a.yc - b.yc);
+    const rows = [];
+    items.forEach(it => {
+      const r = rows[rows.length - 1];
+      if (r && Math.abs(it.yc - r.yc) < dh * 0.6) { r.items.push(it); r.yc = r.items.reduce((s, i) => s + i.yc, 0) / r.items.length; }
+      else rows.push({ yc: it.yc, items: [it] });
+    });
+    rows.forEach(r => r.items.sort((a, b) => a.x0 - b.x0));
+    const rowText = r => {
+      let out = '', prev = null;
+      r.items.forEach(i => { if (prev && i.x0 - prev.x1 > dh * 0.35) out += ' '; out += i.t; prev = i; });
+      return out;
+    };
+    const numbers = r => {
+      const out = [];
+      r.items.filter(i => /^[\d.]$/.test(i.t)).forEach(i => {
+        const last = out[out.length - 1];
+        if (last && i.x0 - last.x1 < dh * 0.5) { last.t += i.t; last.x1 = i.x1; }
+        else out.push({ t: i.t, x0: i.x0, x1: i.x1 });
+      });
+      return out;
+    };
+
+    const mainIdx = rows.findIndex(r => r.items.some(i => i.t === '='));
+    if (rows.length < 3 || mainIdx <= 0 || mainIdx >= rows.length - 1) return rows.map(rowText).join('\n');
+
+    // Numerators in the row above, denominators in the row below
+    const tops = numbers(rows[mainIdx - 1]), bots = numbers(rows[mainIdx + 1]);
+    const fracs = [];
+    tops.forEach(tp => {
+      const tc = (tp.x0 + tp.x1) / 2;
+      let best = null, bd = Infinity;
+      bots.forEach(bt => {
+        if (bt.used) return;
+        const d = Math.abs((bt.x0 + bt.x1) / 2 - tc);
+        if (d < bd) { bd = d; best = bt; }
+      });
+      if (best && bd < dh * 1.5) {
+        best.used = true;
+        fracs.push({ x0: Math.min(tp.x0, best.x0), x1: Math.max(tp.x1, best.x1), s: `(${tp.t}/${best.t})` });
+      }
+    });
+    if (!fracs.length) return rows.map(rowText).join('\n');
+
+    // Main row: drop fraction bars and misreads sitting inside a fraction column
+    const inFrac = i => fracs.some(f => i.xc > f.x0 - dh * 0.3 && i.xc < f.x1 + dh * 0.3);
+    const parts = fracs.map(f => ({ x: (f.x0 + f.x1) / 2, s: f.s }));
+    rows[mainIdx].items.forEach(i => {
+      if (/^[—–_]$/.test(i.t)) return;
+      if (inFrac(i) && /^[\d.\-]$/.test(i.t)) return;
+      parts.push({ x: i.xc, s: i.t });
+    });
+    parts.sort((a, b) => a.x - b.x);
+    // Join neighbouring digits back into numbers
+    let expr = '';
+    parts.forEach((p, n) => {
+      const prev = parts[n - 1];
+      expr += (prev && /^[\d.]$/.test(p.s) && /[\d.]$/.test(prev.s)) ? p.s : (n ? ' ' : '') + p.s;
+    });
+    return expr;
   }
 
   // ---------- scan ----------
   async function scan({ fromLive = false } = {}) {
     if (busy || !stream) return;
-    const canvas = grabFrame();
-    if (!canvas) return;
+    const frameData = grabFrame();
+    if (!frameData) return;
     busy = true;
     if (!fromLive) { scanBtn.disabled = true; showStatus('Reading text…', 0); }
     try {
       const w = await getWorker();
       await w.setParameters({
+        tessedit_pageseg_mode: Tesseract.PSM.AUTO,
         tessedit_char_whitelist:
           modeSel.value === 'digits' ? '0123456789.,-+/:%£$€' :
           modeSel.value === 'maths'  ? '0123456789+-=xyzabnXY×÷*/().^²³√π?,: ' : ''
       });
-      const { data } = await w.recognize(canvas);
+      const { data } = await w.recognize(frameData.canvas, {}, { text: true, blocks: true });
       const text = cleanText(data.text);
-      const eqs = window.EquationSolver ? EquationSolver.findEquations(text) : [];
+      if (DEBUG) console.log('[pass1]', JSON.stringify(flat(data, 'lines').map(l => [l.text.trim(), l.bbox.y0, l.bbox.y1])));
+      let eqs = window.EquationSolver ? EquationSolver.findEquations(text) : [];
+
+      // Close-up second read of the maths line: fixes lost decimal points and stacked fractions
+      const region = modeSel.value !== 'digits' && findMathRegion(data);
+      const zoomed = region && zoomImage(region, frameData.map);
+      if (zoomed) {
+        let expr = await readByShapes(w);
+        let r2 = { data: { text: '' } };
+        if (!expr) {
+          await w.setParameters({
+            tessedit_pageseg_mode: region.rows > 1 ? Tesseract.PSM.SINGLE_BLOCK : Tesseract.PSM.SINGLE_LINE,
+            tessedit_char_whitelist: '0123456789+-=×÷*/().x—–_ '
+          });
+          r2 = await w.recognize(zoomed, {}, { text: true, blocks: true });
+          expr = region.rows > 1 ? assembleMaths(r2.data) : cleanText(r2.data.text);
+        }
+        if (DEBUG) window.__zoom = zoomed.toDataURL('image/png');
+        if (DEBUG) console.log('[pass2]', JSON.stringify({ rows: region.rows, raw: r2.data.text, expr }));
+        const eqs2 = EquationSolver.findEquations(expr);
+        if (eqs2.length) eqs = eqs2;
+      }
       if (fromLive) {
         // Short maths lines often get a low confidence score, so equations aren't gated on it
         if (text && (data.confidence > 50 || eqs.length) && text !== lastLiveText) {
@@ -539,6 +890,7 @@
 
   function setResult(text, confidence, eqs = []) {
     output.value = text;
+    output.scrollTop = 0;
     conf.textContent = text ? `Confidence ${Math.round(confidence)}%` : '';
     if (text) {
       if (navigator.vibrate) navigator.vibrate(30);
@@ -607,13 +959,207 @@
   $('clearBtn').onclick = () => { output.value = ''; conf.textContent = ''; };
   function flash(btn, msg) { const o = btn.textContent; btn.textContent = msg; setTimeout(() => btn.textContent = o, 1200); }
 
-  let wasLive = false;
+  // =====================================================================
+  //  Gemini auto-answer: watches the camera, and when a new question appears
+  //  and the picture settles, sends it to Gemini by itself. No taps needed.
+  // =====================================================================
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  const gem = {
+    key: store.get('gemKey') || '',
+    model: store.get('gemModel') || 'gemini-flash-latest',
+    on: store.get('gemOn') === '1',
+    speak: store.get('gemSpeak') === '1',
+    timer: null, busy: false, prevThumb: null, sentThumb: null,
+    lastQuestion: '', backoffUntil: 0, lastAskAt: 0, running: false
+  };
+  const gemStatus = t => { $('gemStatus').textContent = t; };
+  const thumbCanvas = document.createElement('canvas');
+  const sendCanvas = document.createElement('canvas');
+
+  // Area being watched: the box if it's on, otherwise the whole picture
+  function watchArea() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (cropToggle.checked) return [crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh];
+    return [0, 0, vw, vh];
+  }
+
+  // A tiny greyscale copy of the picture, used to notice when something new appears
+  function thumb() {
+    if (!video.videoWidth) return null;
+    const [sx, sy, sw, sh] = watchArea();
+    const c = sizeCanvas(thumbCanvas, 64, 48), ctx = ctxOf(c);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, 64, 48);
+    const d = ctx.getImageData(0, 0, 64, 48).data, g = new Uint8Array(64 * 48);
+    let sum = 0;
+    for (let i = 0; i < g.length; i++) { g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; sum += g[i]; }
+    const mean = sum / g.length;                          // ignore overall brightness changes
+    for (let i = 0; i < g.length; i++) g[i] = Math.max(0, Math.min(255, g[i] - mean + 128));
+    return g;
+  }
+  // Share of the picture that changed noticeably (a ticking timer is well under 1%)
+  function changed(a, b) {
+    if (!a || !b) return 1;
+    let n = 0;
+    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 28) n++;
+    return n / a.length;
+  }
+
+  function snapshotJpeg() {
+    const [sx, sy, sw, sh] = watchArea();
+    const k = Math.min(1, 1280 / sw);
+    const c = sizeCanvas(sendCanvas, sw * k, sh * k);
+    ctxOf(c).drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  }
+
+  const GEM_PROMPT = 'Look at this photo. If it shows a maths question or calculation, solve it carefully. ' +
+    'Reply with JSON only: {"question": the question exactly as shown, written in plain text, ' +
+    '"answer": the final answer only, as short as possible (simplify fractions; for a fraction also give the decimal)}. ' +
+    'If there are several questions, answer the main (largest) one. ' +
+    'If no question is visible, reply {"question": "", "answer": ""}.';
+
+  async function geminiCall(model, b64) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gem.key },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: GEM_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+      })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error((body.error && body.error.message) || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+    const text = ((body.candidates || [])[0]?.content?.parts || []).map(p => p.text || '').join('');
+    return JSON.parse(text.replace(/^```(json)?|```$/g, '').trim() || '{}');
+  }
+
+  // If the model name isn't available, ask Google which models this key can use and pick the newest Flash
+  async function pickModel() {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': gem.key } });
+    const body = await res.json();
+    const names = (body.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', ''))
+      .filter(n => /flash/.test(n) && !/lite|tts|image|live|audio|embed|thinking|exp|preview/.test(n));
+    const ver = n => (n.match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
+    names.sort((a, b) => ver(b) - ver(a));
+    if (!names.length) throw new Error('No Gemini Flash model is available for this key');
+    gem.model = names[0];
+    store.set('gemModel', gem.model);
+    return gem.model;
+  }
+
+  async function askGemini(t) {
+    gem.busy = true;
+    gem.sentThumb = t;
+    gemStatus('asking Gemini…');
+    const b64 = snapshotJpeg();
+    try {
+      let out;
+      try { out = await geminiCall(gem.model, b64); }
+      catch (e) {
+        if (e.status === 404 || /not found|not supported/i.test(e.message)) out = await geminiCall(await pickModel(), b64);
+        else throw e;
+      }
+      const q = String(out.question || '').trim(), a = String(out.answer || '').trim();
+      if (!a) { gemStatus('no question in view · watching'); return; }
+      const norm = x => x.toLowerCase().replace(/\s+/g, '');
+      if (norm(q) === norm(gem.lastQuestion)) { gemStatus('same question · watching'); return; }
+      gem.lastQuestion = q;
+      updateEquations([{ input: q || 'Question', kind: 'gemini', answer: a }], true);
+      history.unshift({ text: `${q}  →  ${a}`, time: new Date() });
+      if (history.length > 10) history.pop();
+      renderHistory();
+      if (gem.speak && window.speechSynthesis) {
+        speechSynthesis.cancel();
+        speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/\//g, ' over ').replace(/-/g, ' minus ')));
+      }
+      gemStatus('answered ' + new Date().toLocaleTimeString() + ' · watching');
+    } catch (e) {
+      if (e.status === 429) { gem.backoffUntil = performance.now() + 15000; gemStatus('Gemini busy (rate limit) · waiting 15 s'); }
+      else if (e.status === 400 || e.status === 403) { gemStatus('key problem'); showStatus('Gemini: ' + e.message); stopGemini(); }
+      else { gem.backoffUntil = performance.now() + 4000; gemStatus('error: ' + e.message.slice(0, 60)); }
+      gem.sentThumb = null;                                      // try this question again
+    } finally {
+      gem.busy = false;
+    }
+  }
+
+  // Every 0.7 s: has the picture settled on something new since the last question we sent?
+  async function geminiTick() {
+    if (!gem.running) return;
+    await checkCamera();
+    const t = thumb();
+    if (t && !gem.busy && performance.now() > gem.backoffUntil && performance.now() - gem.lastAskAt > 2000) {
+      // Settled = little movement since the last look; new = clearly different from what was last sent.
+      // A new question changes ~4-5% of this preview, a steady hand under 1%.
+      const stable = gem.prevThumb && changed(t, gem.prevThumb) < 0.02;
+      const isNew = changed(t, gem.sentThumb) > 0.025;
+      if (stable && isNew) { gem.lastAskAt = performance.now(); askGemini(t); }
+    }
+    gem.prevThumb = t;
+    gem.timer = setTimeout(geminiTick, 700);
+  }
+
+  function startGemini() {
+    if (!gem.key) { gemStatus('add your key'); $('gemKey').focus(); return; }
+    setLive(false);
+    stopGemini();
+    gem.running = true; gem.prevThumb = null; gem.sentThumb = null; gem.lastQuestion = '';
+    statusEl.style.display = 'block';
+    statusText.innerHTML = '<span class="dot"></span>Gemini is watching — point the camera at a question';
+    progress.style.width = '0%';
+    gemStatus('watching');
+    geminiTick();
+  }
+  function stopGemini() {
+    gem.running = false;
+    clearTimeout(gem.timer);
+    if (!gem.on) gemStatus(gem.key ? 'off' : 'add your key');
+  }
+
+  // ---------- Gemini panel controls ----------
+  $('gemKey').value = gem.key;
+  $('gemOn').checked = gem.on;
+  $('gemSpeak').checked = gem.speak;
+  gemStatus(gem.key ? (gem.on ? 'starts with the camera' : 'off') : 'add your key');
+  $('gemSave').onclick = () => {
+    gem.key = $('gemKey').value.trim();
+    store.set('gemKey', gem.key);
+    gemStatus(gem.key ? 'key saved' : 'add your key');
+    if (gem.key && gem.on && stream) startGemini();
+  };
+  $('gemOn').onchange = () => {
+    gem.on = $('gemOn').checked;
+    store.set('gemOn', gem.on ? '1' : '0');
+    if (!stream) { gemStatus(gem.on ? 'starts with the camera' : 'off'); return; }
+    if (gem.on) startGemini();
+    else { stopGemini(); getWorker().then(() => { if (stream) setLive(true); }); }
+  };
+  $('gemSpeak').onchange = () => {
+    gem.speak = $('gemSpeak').checked;
+    store.set('gemSpeak', gem.speak ? '1' : '0');
+    if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('Answers will be read aloud'));
+  };
+  // iPad only allows speech after a tap, so unlock it when the camera is started
+  startBtn.addEventListener('click', () => {
+    if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
+  });
+  liveBtn.addEventListener('click', () => { if (live && gem.running) stopGemini(); });
+
+  let wasLive = false, wasGem = false;
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { wasLive = live; setLive(false); return; }
+    if (document.hidden) { wasLive = live; wasGem = gem.running; setLive(false); stopGemini(); return; }
     if (stream) {
       const t = stream.getVideoTracks()[0];
       if (!t || t.readyState === 'ended') startCamera();      // iPad stops the camera in the background
-      else { video.play().catch(() => {}); if (wasLive) setLive(true); }
+      else {
+        video.play().catch(() => {});
+        if (wasGem) startGemini(); else if (wasLive) setLive(true);
+      }
     }
   });
 })();
