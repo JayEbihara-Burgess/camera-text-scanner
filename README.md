@@ -4,7 +4,7 @@ A single-page web app that opens your phone's camera, transcribes any words, num
 
 ## Features
 
-- **Gemini auto-answer (hands-free)**: paste a free Gemini API key once ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)) and tick *Answer automatically*. The app watches the camera, and whenever a new question appears and the picture settles, it sends it to Gemini by itself and shows the answer (optionally read aloud). Repeats of the same question are ignored. The key stays in your browser and is only sent to Google.
+- **Gemini auto-answer (hands-free)**: paste a free Gemini API key once ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)) then tap the picture once. Auto-answer and read-aloud are on by default. The app watches the camera every 0.3 s, and whenever a new question appears and the picture settles, it sends a small picture to Gemini Flash-Lite (thinking off) to read the question, works the answer out on the device and reads it aloud, typically within 1–3 seconds. The status shows each request and how long it took. Repeats of the same question are ignored. The key stays in your browser and is only sent to Google.
 
 - **Auto-scan starts as soon as the camera opens**, re-reading every 2 seconds; the answer updates (with a buzz) only when a new equation appears
 - **Equation solving** (`solver.js`, using math.js):

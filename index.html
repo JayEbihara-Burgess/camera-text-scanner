@@ -133,7 +133,7 @@
 <body>
 <main>
   <h1>Camera Text Scanner</h1>
-  <p class="sub">Point your camera at text or a maths problem. It scans automatically every 2 seconds and solves any equation it sees. Everything runs on your device.</p>
+  <p class="sub">Point your camera at text or a maths problem. It scans automatically every second and solves any equation it sees. Everything runs on your device.</p>
 
   <div class="layout">
   <div class="cam">
@@ -146,7 +146,7 @@
     </div>
     <div class="res" id="res"></div>
     <div class="placeholder" id="placeholder">
-      <div>Tap <b>Start camera</b> to begin.<br><small>Your browser will ask for permission.</small></div>
+      <div><b style="font-size:1.3rem">Tap here to start</b><br><small>One tap starts the camera, auto-answer and read-aloud.<br>Your browser will ask for camera permission.</small></div>
     </div>
   </div>
 
@@ -158,7 +158,7 @@
   </div>
 
   <div class="options">
-    <label><input type="checkbox" id="cropToggle" checked> Scan inside box only</label>
+    <label><input type="checkbox" id="cropToggle"> Scan inside box only</label>
     <button id="resetBox" style="padding:6px 10px">Reset box</button>
     <label>Mode
       <select id="mode">
@@ -182,7 +182,7 @@
     </div>
     <div class="toggles">
       <label><input type="checkbox" id="gemOn"> Answer automatically</label>
-      <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
+      <label><input type="checkbox" id="gemSpeak"> Read answers aloud (both modes)</label>
     </div>
     <p class="hint" id="gemHint">Hands-free: once it's on, Gemini answers each new question by itself as soon as the camera
       settles on it. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
@@ -234,7 +234,7 @@
   const cropToggle = $('cropToggle'), modeSel = $('mode');
 
   let stream = null, facing = 'environment', worker = null, workerReady = null;
-  const AUTO_SCAN_MS = 2000;
+  const AUTO_SCAN_MS = 1000;
   const DEBUG = /[?&]debug/.test(location.search);   // open the page with ?debug to log what was read
   let busy = false, live = false, liveTimer = null, lastLiveText = '', lastEqKey = '';
   const history = [];
@@ -691,7 +691,8 @@
       if (dot(A) && dot(B)) parts.push({ x: (b.x0 + b.x1) / 2, s: '/' });                 // ÷ sign
       else parts.push({ x: (b.x0 + b.x1) / 2, frac: true, num: unionBox(A), den: unionBox(B) });
     });
-    if (!parts.some(p => p.frac)) return null;                // no fractions: normal reading is used
+    // Only take over from normal reading when there's a fraction or a ÷ sign (often misread as +)
+    if (!parts.some(p => p.frac || p.s === '/')) return null;
 
     // "=" is two bars stacked; a lone bar is a minus
     const bars = comps.filter(c => isBar(c) && !used.has(c));
@@ -863,6 +864,19 @@
     return (t || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
+  // Read the answer out (when "Read answers aloud" is ticked)
+  function speakAnswer(e) {
+    if (!e || !gem.speak || !window.speechSynthesis) return;
+    let a = String(e.answer || '');
+    if (/^✓/.test(a)) a = 'correct';
+    a = a.replace(/(\d+\.\d{3})\d+/g, '$1').replace(/^✗ not quite — /, 'not quite, ').replace(/\(≈\s*([^)]*)\)/, ', about $1')
+         .replace(/[−-]/g, ' minus ').replace(/[\/⁄]/g, ' over ').replace(/×/g, ' times ').replace(/\s+/g, ' ');
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(a);
+    u.rate = 1.05;
+    speechSynthesis.speak(u);
+  }
+
   // Show solved equations; only refresh (and buzz) when a new one appears
   function updateEquations(eqs, force) {
     const key = eqs.map(e => e.input).join('|');
@@ -886,6 +900,7 @@
     });
     $('eqStatus').textContent = 'updated ' + new Date().toLocaleTimeString();
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    speakAnswer(eqs[0]);
   }
 
   function setResult(text, confidence, eqs = []) {
@@ -924,14 +939,14 @@
     if (on) {
       lastLiveText = '';
       statusEl.style.display = 'block';
-      statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 2 s — hold text inside the box';
+      statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 1 s — hold text inside the box';
       progress.style.width = '0%';
       const loop = async () => {
         if (!live) return;
         await checkCamera();
         if (!live) return;
         await scan({ fromLive: true });
-        statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 2 s · last scan ' +
+        statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 1 s · last scan ' +
           new Date().toLocaleTimeString();
         if (live) liveTimer = setTimeout(loop, AUTO_SCAN_MS);
       };
@@ -969,11 +984,13 @@
   };
   const gem = {
     key: store.get('gemKey') || '',
-    model: store.get('gemModel') || 'gemini-flash-latest',
-    on: store.get('gemOn') === '1',
-    speak: store.get('gemSpeak') === '1',
-    timer: null, busy: false, prevThumb: null, sentThumb: null,
-    lastQuestion: '', backoffUntil: 0, lastAskAt: 0, running: false
+    // Flash-Lite is Google's fastest model; the app does the arithmetic itself, so Gemini only reads the question
+    model: store.get('gemModelFast') || 'gemini-flash-lite-latest',
+    on: store.get('gemOn') !== '0',            // on unless switched off
+    speak: store.get('gemSpeak') !== '0',      // on unless switched off
+    noThinkingCfg: store.get('gemNoThinkCfg') === '1',
+    timer: null, busy: false, prevThumb: null, sentThumb: null, abort: null, sentAt: 0, count: 0,
+    lastQuestion: '', backoffUntil: 0, running: false
   };
   const gemStatus = t => { $('gemStatus').textContent = t; };
   const thumbCanvas = document.createElement('canvas');
@@ -1007,101 +1024,124 @@
     return n / a.length;
   }
 
+  // Small, quick-to-upload picture (questions are big text, so 1024 px is plenty)
   function snapshotJpeg() {
     const [sx, sy, sw, sh] = watchArea();
-    const k = Math.min(1, 1280 / sw);
+    const k = Math.min(1, 1024 / sw);
     const c = sizeCanvas(sendCanvas, sw * k, sh * k);
     ctxOf(c).drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+    return c.toDataURL('image/jpeg', 0.7).split(',')[1];
   }
 
-  const GEM_PROMPT = 'Look at this photo. If it shows a maths question or calculation, solve it carefully. ' +
-    'Reply with JSON only: {"question": the question exactly as shown, written in plain text, ' +
-    '"answer": the final answer only, as short as possible (simplify fractions; for a fraction also give the decimal)}. ' +
-    'If there are several questions, answer the main (largest) one. ' +
-    'If no question is visible, reply {"question": "", "answer": ""}.';
+  const GEM_PROMPT = 'Read the main maths question in this photo (the largest one). Do not explain. ' +
+    'Reply with JSON only: {"expr": the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
+    '(fractions as (a/b), ÷ as /, × as *; an equation with an unknown keeps its = sign, e.g. 3*x+4=19), ' +
+    '"answer": the answer}. If no maths question is visible reply {"expr":"","answer":""}.';
 
-  async function geminiCall(model, b64) {
+  async function geminiCall(model, b64, signal) {
+    const generationConfig = { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 120 };
+    if (!gem.noThinkingCfg) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no "thinking" = much faster
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
+      method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gem.key },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: GEM_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+        generationConfig
       })
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error((body.error && body.error.message) || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+    if (!res.ok) {
+      const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
+      if (res.status === 400 && /thinking/i.test(msg) && !gem.noThinkingCfg) {      // model doesn't take that setting
+        gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1');
+        return geminiCall(model, b64, signal);
+      }
+      const e = new Error(msg); e.status = res.status; throw e;
+    }
     const text = ((body.candidates || [])[0]?.content?.parts || []).map(p => p.text || '').join('');
     return JSON.parse(text.replace(/^```(json)?|```$/g, '').trim() || '{}');
   }
 
-  // If the model name isn't available, ask Google which models this key can use and pick the newest Flash
+  // If the model name isn't available, ask Google which models this key can use: newest Flash-Lite, else Flash
   async function pickModel() {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': gem.key } });
     const body = await res.json();
-    const names = (body.models || [])
+    const all = (body.models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => m.name.replace('models/', ''))
-      .filter(n => /flash/.test(n) && !/lite|tts|image|live|audio|embed|thinking|exp|preview/.test(n));
+      .filter(n => /flash/.test(n) && !/tts|image|live|audio|embed|thinking|exp|preview/.test(n));
     const ver = n => (n.match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
-    names.sort((a, b) => ver(b) - ver(a));
+    const byVer = a => a.sort((x, y) => ver(y) - ver(x));
+    const names = [...byVer(all.filter(n => /lite/.test(n))), ...byVer(all.filter(n => !/lite/.test(n)))];
     if (!names.length) throw new Error('No Gemini Flash model is available for this key');
     gem.model = names[0];
-    store.set('gemModel', gem.model);
+    store.set('gemModelFast', gem.model);
     return gem.model;
   }
 
   async function askGemini(t) {
+    if (gem.abort) gem.abort.abort();                       // a newer question replaces one still in flight
+    const ctrl = new AbortController();
+    gem.abort = ctrl;
     gem.busy = true;
     gem.sentThumb = t;
-    gemStatus('asking Gemini…');
+    gem.sentAt = performance.now();
+    gem.count++;
+    const n = gem.count;
+    gemStatus(`sending #${n}…`);
+    statusText.innerHTML = `<span class="dot"></span>Sending question #${n} to Gemini…`;
     const b64 = snapshotJpeg();
     try {
       let out;
-      try { out = await geminiCall(gem.model, b64); }
+      try { out = await geminiCall(gem.model, b64, ctrl.signal); }
       catch (e) {
-        if (e.status === 404 || /not found|not supported/i.test(e.message)) out = await geminiCall(await pickModel(), b64);
+        if (e.name === 'AbortError') return;
+        if (e.status === 404 || /not found|not supported/i.test(e.message)) out = await geminiCall(await pickModel(), b64, ctrl.signal);
         else throw e;
       }
-      const q = String(out.question || '').trim(), a = String(out.answer || '').trim();
-      if (!a) { gemStatus('no question in view · watching'); return; }
+      if (gem.abort !== ctrl) return;                       // superseded
+      const secs = ((performance.now() - gem.sentAt) / 1000).toFixed(1);
+      const expr = String(out.expr || '').trim(), gAns = String(out.answer || '').trim();
+      if (!expr && !gAns) { gemStatus(`#${n}: no question in view (${secs} s)`); statusText.innerHTML = '<span class="dot"></span>Watching — no question in view'; return; }
       const norm = x => x.toLowerCase().replace(/\s+/g, '');
-      if (norm(q) === norm(gem.lastQuestion)) { gemStatus('same question · watching'); return; }
-      gem.lastQuestion = q;
-      updateEquations([{ input: q || 'Question', kind: 'gemini', answer: a }], true);
-      history.unshift({ text: `${q}  →  ${a}`, time: new Date() });
+      if (norm(expr) === norm(gem.lastQuestion)) { gemStatus(`#${n}: same question (${secs} s)`); statusText.innerHTML = '<span class="dot"></span>Watching for the next question'; return; }
+      gem.lastQuestion = expr;
+      // Work the answer out on the device (exact and instant); fall back to Gemini's answer
+      let e = null;
+      if (expr && window.EquationSolver) e = EquationSolver.analyse(/=/.test(expr) ? expr : expr + ' =');
+      if (!e) e = { input: expr || 'Question', kind: 'gemini', answer: gAns };
+      updateEquations([e], true);
+      history.unshift({ text: `${e.input}  →  ${e.answer}   (${secs} s)`, time: new Date() });
       if (history.length > 10) history.pop();
       renderHistory();
-      if (gem.speak && window.speechSynthesis) {
-        speechSynthesis.cancel();
-        speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/\//g, ' over ').replace(/-/g, ' minus ')));
-      }
-      gemStatus('answered ' + new Date().toLocaleTimeString() + ' · watching');
+      gemStatus(`#${n} answered in ${secs} s`);
+      statusText.innerHTML = `<span class="dot"></span>Answered #${n} in ${secs} s · watching for the next question`;
     } catch (e) {
-      if (e.status === 429) { gem.backoffUntil = performance.now() + 15000; gemStatus('Gemini busy (rate limit) · waiting 15 s'); }
-      else if (e.status === 400 || e.status === 403) { gemStatus('key problem'); showStatus('Gemini: ' + e.message); stopGemini(); }
-      else { gem.backoffUntil = performance.now() + 4000; gemStatus('error: ' + e.message.slice(0, 60)); }
+      if (e.name === 'AbortError') return;
+      if (e.status === 429) { gem.backoffUntil = performance.now() + 10000; gemStatus('Gemini rate limit · waiting 10 s'); }
+      else if (e.status === 400 || e.status === 401 || e.status === 403) { gemStatus('key problem'); showStatus('Gemini: ' + e.message); stopGemini(); }
+      else { gem.backoffUntil = performance.now() + 1500; gemStatus('error: ' + e.message.slice(0, 60)); }
       gem.sentThumb = null;                                      // try this question again
     } finally {
-      gem.busy = false;
+      if (gem.abort === ctrl) { gem.busy = false; gem.abort = null; }
     }
   }
 
-  // Every 0.7 s: has the picture settled on something new since the last question we sent?
+  // Every 0.3 s: has the picture settled on something new since the last question sent?
   async function geminiTick() {
     if (!gem.running) return;
     await checkCamera();
     const t = thumb();
-    if (t && !gem.busy && performance.now() > gem.backoffUntil && performance.now() - gem.lastAskAt > 2000) {
+    if (t && performance.now() > gem.backoffUntil) {
       // Settled = little movement since the last look; new = clearly different from what was last sent.
       // A new question changes ~4-5% of this preview, a steady hand under 1%.
       const stable = gem.prevThumb && changed(t, gem.prevThumb) < 0.02;
       const isNew = changed(t, gem.sentThumb) > 0.025;
-      if (stable && isNew) { gem.lastAskAt = performance.now(); askGemini(t); }
+      if (stable && isNew) askGemini(t);                    // also replaces a request for an older picture
+      else if (gem.busy) gemStatus(`sending #${gem.count}… ${((performance.now() - gem.sentAt) / 1000).toFixed(1)} s`);
     }
     gem.prevThumb = t;
-    gem.timer = setTimeout(geminiTick, 700);
+    gem.timer = setTimeout(geminiTick, 300);
   }
 
   function startGemini() {
@@ -1118,6 +1158,7 @@
   function stopGemini() {
     gem.running = false;
     clearTimeout(gem.timer);
+    if (gem.abort) { gem.abort.abort(); gem.abort = null; gem.busy = false; }
     if (!gem.on) gemStatus(gem.key ? 'off' : 'add your key');
   }
 
@@ -1149,6 +1190,8 @@
     if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
   });
   liveBtn.addEventListener('click', () => { if (live && gem.running) stopGemini(); });
+  $('placeholder').addEventListener('click', () => { if (!stream) startBtn.click(); });
+  $('placeholder').style.cursor = 'pointer';
 
   let wasLive = false, wasGem = false;
   document.addEventListener('visibilitychange', () => {
