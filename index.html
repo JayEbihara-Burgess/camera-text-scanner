@@ -96,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797718720"></script>
+<script src="game.js?v=1797718994"></script>
 <script>
 (() => {
-  const VERSION = '1797718720';
+  const VERSION = '1797718994';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -189,6 +189,8 @@
     '"calc" for a mental maths question, "other" for anything else, "none" if no game is visible,\n' +
     '"cards": [the value of every FACE-UP playing card on the table: 2–10, J=11, Q=12, K=13, A=14],\n' +
     '"hidden": the number of face-down cards (patterned backs or empty dashed boxes),\n' +
+    '"bid", "ask": only for trading — the market maker\'s Bid and Ask numbers shown in the player boxes, or null,\n' +
+    '"youAreMaker": only for trading — true if the player marked "You" is the one labelled "Market Maker", else false,\n' +
     '"expr": only for calc — the question as a calculator expression using + - * / ^ ( ) (fractions as (a/b), percentages like 40%*580),\n' +
     '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and the cards already turned as 1–13 (A=1, J=11, Q=12, K=13),\n' +
     '"answer": only for other — the short final answer}';

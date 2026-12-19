@@ -261,7 +261,8 @@
     const role = String(o.role || '').toLowerCase();
     const bid = num(o.bid), ask = num(o.ask);
     const fvTxt = `fair value ${Math.round(fv * 10) / 10}`;
-    if (role === 'maker' || (bid === null && ask === null)) {
+    if (role !== 'maker' && bid === null && ask === null) return null;   // taker but no bid/ask read: don't guess
+    if (role === 'maker') {
       const spread = num(o.minSpread) || 1;
       // bid and ask are whole numbers; choose the quote whose range contains fair value with its centre closest to it
       let best = null;
@@ -330,9 +331,12 @@
       if (/\byou\b(?!r)/i.test(bt.replace(/you (can|were|bought|sold|did|reported|quoted)/gi, ''))) me = me || pl;
       if (/market\s*maker/i.test(bt)) maker = maker || pl;
     }
+    const youMaker = typeof o.youAreMaker === 'boolean' ? o.youAreMaker : (String(o.youAreMaker).toLowerCase() === 'true' ? true : String(o.youAreMaker).toLowerCase() === 'false' ? false : null);
     if (/you were the market maker|you are the market maker|enter your (bid|quote)|set your (bid|quote)|your quote/i.test(text)) o.role = 'maker';
-    else if (/trading phase:\s*you can buy|you can buy, sell/i.test(text)) o.role = 'taker';
+    else if (/trading phase|you can buy|buy.{0,40}sell.{0,40}skip|order amount/i.test(text)) o.role = 'taker';
     else if (me && maker) o.role = me === maker ? 'maker' : 'taker';
+    else if (youMaker !== null) o.role = youMaker ? 'maker' : 'taker';
+    else o.role = 'taker';
     delete o.me; delete o.maker;
 
     // After settlement: P&L
@@ -364,7 +368,10 @@
     const ba = text.match(new RegExp('bid\\s*(?:ask\\s*)?' + N + '\\s*(?:ask\\s*)?' + N, 'i'));
     if (/trading phase|market maker|bid|ask/i.test(low) && (o.kind === 'trade' || o.kind === 'pnl' || o.kind === 'other' || o.kind === 'none' || !o.kind)) {
       o.kind = 'trade';
-      if (ba && o.role !== 'maker') { o.bid = toNum(ba[1]); o.ask = toNum(ba[2]); }
+      if (o.role !== 'maker') {
+        if (ba) { o.bid = toNum(ba[1]); o.ask = toNum(ba[2]); }
+        else { o.bid = num(o.bid); o.ask = num(o.ask); }
+      }
       const sp = text.match(new RegExp('(?:min(?:imum)?\\.? spread|spread (?:of|at least|minimum))\\D{0,12}' + N, 'i'));
       if (sp) o.minSpread = toNum(sp[1]);
     }
@@ -409,7 +416,7 @@
     if (g === 'hilo') { const r = solveGame(Object.assign({}, out, { kind: 'hilo' })); if (r) return r; }
     if (g === 'trading' || TRADING.test(text)) {
       const cards = Array.isArray(out.cards) ? out.cards : [];
-      const o = { kind: 'trade', text, cards, faceup: cards, hidden: out.hidden, bid: out.bid, ask: out.ask, minSpread: out.minSpread };
+      const o = { kind: 'trade', text, cards, faceup: cards, hidden: out.hidden, bid: out.bid, ask: out.ask, minSpread: out.minSpread, youAreMaker: out.youAreMaker };
       const r = solveGame(o);
       if (r) return r;
       return { input: 'Couldn\'t work this out from the photo — see What Gemini read', kind: 'game', answer: 'Press again' };
