@@ -5,10 +5,9 @@ A single-page web app for iPhone and iPad (Safari) that watches the camera and a
 ## How it works
 
 - Tap the camera area once: the camera and read-aloud start. **Nothing is sent until you press the button** (earphone play/pause, AirPods stem, or Ask now).
-- Each press sends one small picture to **two models at once**:
-  - **Gemini Flash-Lite** (fast) — mental maths and Higher or Lower. If it reads one of those, the answer is worked out exactly on the device in about a second and the other request is cancelled.
-  - **Gemini Flash** (`gemini-2.5-flash` first, low thinking) — reads Trading Game screens (and anything Flash-Lite can't make out): cards, who is "You" and who is the market maker, bid/ask, trades, settlement value.
-  - Calculations, Trading Game P&L, quotes/trades and Higher or Lower are worked out **exactly on the device** following the rules (fair value uses the exact average of the cards left in the 52-card deck; P&L uses the results printed on screen when shown). Anything else uses Gemini's answer, following the **Rules & strategy** box.
+- Each press sends **one** small picture to **Gemini Flash-Lite** (thinking off), which transcribes all the text on screen plus card values.
+  - The iPad then works the answer out **exactly**: calculations; Higher or Lower; and the Trading Game, read from the screen's own wording with fixed patterns ("settles at 22", "netting you -5", "you lost 10", "You sold 10 at 33", "Bid 30 Ask 36", which player is **You** and which is the **Market Maker**). P&L comes straight from the results printed on screen when they're shown. Fair value uses the exact average of the cards left in the 52-card deck.
+  - Anything else uses Gemini's answer, following the **Rules & strategy** box.
 - Answers are shown and read aloud as just the answer ("89", "7/6", "Lower 33%", "Buy 5").
 - If a model is overloaded it retries once, then moves to the next model (Flash models are used only as a backup).
 - **Free-tier limits**: each Gemini model allows about 15 requests a minute. The app keeps under that, and when one model is used up it switches straight to the next available model (each has its own allowance) instead of waiting.

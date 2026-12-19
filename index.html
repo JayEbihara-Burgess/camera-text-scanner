@@ -132,7 +132,7 @@
           <label>Thinking <select id="gemLevel"><option value="off">Off (fastest)</option><option value="low">Low</option></select></label>
           <span id="modelUsed"></span>
         </div>
-        <p class="hint">Mental maths and Higher or Lower: Flash-Lite (fast). Trading Game: Gemini Flash reads the screen. The answers are then worked out exactly on the iPad using your rules. "Thinking" applies to Flash-Lite.</p>
+        <p class="hint">Flash-Lite copies the screen's text and card values; the iPad then works out the answer exactly using your rules. Keep Thinking off for speed.</p>
         <p class="hint err" id="gemError" hidden></p>
         <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
           Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
@@ -153,7 +153,7 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="solver.js?v=1797715873"></script>
+<script src="solver.js?v=1797716275"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -299,7 +299,7 @@
     key: store.get('gemKey') || '',
     speak: store.get('gemSpeak') !== '0',
     noThinkingCfg: store.get('gemNoThinkCfg') === '1',
-    level: store.get('gemLevelLite') || 'off',              // thinking for the single fast model
+    level: store.get('gemLevelLite2') || 'off',             // thinking for the fast model (off = fastest)
     rules: (() => {
       const saved = store.get('gemRules');
       if (!saved) return DEFAULT_RULES;
@@ -321,7 +321,9 @@
 
   // One fast request: Gemini only READS the screen into numbers; the iPad does the maths and applies the rules exactly
   const PROMPT = 'Look at this photo of a quiz or game screen and read the main question into JSON. Do not explain and do not solve ' +
-    'anything except for "other". Reply with JSON only, using exactly one of these shapes:\n' +
+    'anything except for "other". Reply with JSON only. ALWAYS include "text": every piece of text visible on the screen (ignore the keyboard), ' +
+    'transcribed exactly, in reading order, one line per line — numbers, player names and labels such as You, Bot, Market Maker, Bid, Ask, ' +
+    '"settles at", "netting you", "you made", "you lost". Then add the fields for exactly one of these shapes:\n' +
     '1. A calculation (arithmetic, percentages, fractions, decimals, powers, an equation with one unknown): ' +
     '{"kind":"calc","expr": a plain calculator expression using + - * / ^ ( ) and decimals — fractions as (a/b), ÷ as /, × as *, ' +
     'percentages like 40%*580 for "40% of 580", an equation keeps its = sign e.g. 3*x+4=19}\n' +
@@ -375,7 +377,7 @@
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
     const req = { contents: [{ role: 'user', parts }] };
     if (c < 3) {
-      req.generationConfig = { temperature: 0, maxOutputTokens: (opts.flash || gem.level === 'low') ? 4096 : 700 };
+      req.generationConfig = { temperature: 0, maxOutputTokens: (opts.flash || gem.level === 'low') ? 4096 : 1500 };
       if (c < 2) req.generationConfig.responseMimeType = 'application/json';
       const tc = thinkingConfigFor(model, gem.level, opts.flash); if (tc) req.generationConfig.thinkingConfig = tc;
     }
@@ -486,7 +488,8 @@
     let exact = null;
     if (window.EquationSolver) {
       if (kind === 'calc') exact = EquationSolver.solveExpr(String(out.expr || ''));
-      else if (/^(pnl|trade|hilo)$/.test(kind)) exact = EquationSolver.solveGame(out);
+      else if (/^(pnl|trade|hilo)$/.test(kind) || /settles at|netting you|you made|you lost|market maker|trading phase|bid|ask/i.test(String(out.text || '')))
+        exact = EquationSolver.solveGame(out);
     }
     return { kind, e: exact || (ans && kind !== 'none' ? { input: 'Gemini', kind: 'gemini', answer: ans } : null), exact: !!exact };
   }
@@ -499,40 +502,18 @@
     const n = ++gem.count;
     setStatus(`Question #${n}: asking Gemini…`, 'busy');
     gemStatus(`sending #${n}…`);
-    const b64 = snapshotJpeg();
-    // Both start at once. Flash-Lite answers mental maths and Higher or Lower fast;
-    // Gemini Flash (low thinking) reads the Trading Game and anything Flash-Lite can't make out.
-    const flashCtrl = new AbortController();
-    ctrl.signal.addEventListener('abort', () => flashCtrl.abort());
-    const flashP = callWithFallback(b64, flashCtrl.signal, { flash: true });
-    flashP.catch(() => {});
-    const finish = (e, model) => {
+    try {
+      // One fast Flash-Lite request: it transcribes the screen; the iPad works the answer out
+      const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
       if (gem.abort !== ctrl) return;
       showGemError('');
+      const r = answerFrom(out);
+      if (!r.e) { gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return; }
       const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
-      showAnswer(e, secs, model);
+      showAnswer(r.e, secs, model);
       $('modelUsed').textContent = model;
       gemStatus(`#${n} answered in ${secs} s`);
       setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
-    };
-    try {
-      let lite = null;
-      try { lite = await callWithFallback(b64, ctrl.signal); } catch (err) { if (err.name === 'AbortError') throw err; }
-      if (gem.abort !== ctrl) return;
-      if (lite) {
-        const r = answerFrom(lite.out);
-        if (r.e && r.exact && (r.kind === 'calc' || r.kind === 'hilo')) { flashCtrl.abort(); return finish(r.e, lite.model); }
-      }
-      setStatus(`Question #${n}: reading the game with Gemini Flash…`, 'busy');
-      gemStatus(`Flash reading #${n}…`);
-      let flash = null;
-      try { flash = await flashP; } catch (err) { if (err.name === 'AbortError') throw err; if (!lite) throw err; }
-      if (gem.abort !== ctrl) return;
-      const r = flash ? answerFrom(flash.out) : { e: null };
-      if (r.e) return finish(r.e, flash.model);
-      const rl = lite ? answerFrom(lite.out) : { e: null };          // Flash had nothing: fall back to Flash-Lite
-      if (rl.e) return finish(rl.e, lite.model);
-      gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question');
     } catch (e) {
       if (e.name === 'AbortError') return;
       if (e.status === 429) {
@@ -621,7 +602,7 @@
   $('gemKey').value = gem.key;
   $('gemSpeak').checked = gem.speak;
   $('gemLevel').value = gem.level;
-  $('gemLevel').onchange = () => { gem.level = $('gemLevel').value; store.set('gemLevelLite', gem.level); gem.thinkMode = ''; };
+  $('gemLevel').onchange = () => { gem.level = $('gemLevel').value; store.set('gemLevelLite2', gem.level); gem.thinkMode = ''; };
   $('rules').value = gem.rules;
   $('rulesSave').onclick = () => { gem.rules = $('rules').value; store.set('gemRules', gem.rules); $('rulesSaved').textContent = 'saved ✓'; };
   $('rulesReset').onclick = () => { $('rules').value = DEFAULT_RULES; gem.rules = DEFAULT_RULES; store.set('gemRules', DEFAULT_RULES); $('rulesSaved').textContent = 'defaults restored ✓'; };

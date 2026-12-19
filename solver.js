@@ -205,6 +205,8 @@
       total += v;
       steps.push(`${mine === 'buy' ? 'bought' : 'sold'} ${units ?? '?'}${price !== null ? '@' + price : ''}: ${signed(v)}`);
     }
+    if (o.fromShown) return { input: `P&L from the results on screen: ${trades.map(tr => signed(num(tr.shown))).join(' ')}`, kind: 'game', answer: signed(total) };
+    if (!trades.some(tr => num(tr.units))) return { input: 'No trade this round', kind: 'game', answer: '0' };
     return { input: `P&L${settle !== null ? ` (settle ${settle})` : ''} · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
   }
 
@@ -280,6 +282,67 @@
     return { input: info, kind: 'game', answer: `${dir} ${Math.floor(f * 100 + 1e-9)}%` };
   }
 
+  // ===================================================================
+  //  Read the Trading Game straight from the screen's text (transcribed word for word by Gemini).
+  //  Fixed patterns are more reliable than asking a model to interpret the screen.
+  // ===================================================================
+  const N = '([+\\-−]?\\d+(?:\\.\\d+)?)';
+  const toNum = x => +String(x).replace('−', '-');
+  function fromText(o) {
+    const text = String(o.text || '').replace(/\s+/g, ' ');
+    if (!text) return o;
+    const low = text.toLowerCase();
+
+    // Who am I and who is the market maker? Split the text into "Player N …" blocks.
+    const blocks = {};
+    const re = /player\s*(\d)/gi; let m, idx = [];
+    while ((m = re.exec(text))) idx.push({ p: m[1], at: m.index });
+    idx.forEach((x, k) => { blocks[x.p] = (blocks[x.p] || '') + ' ' + text.slice(x.at, k + 1 < idx.length ? idx[k + 1].at : text.length); });
+    let me = null, maker = null;
+    for (const [pl, bt] of Object.entries(blocks)) {
+      if (/\byou\b(?!r)/i.test(bt.replace(/you (can|were|bought|sold|did|reported|quoted)/gi, ''))) me = me || pl;
+      if (/market\s*maker/i.test(bt)) maker = maker || pl;
+    }
+    if (/you were the market maker|you are the market maker|enter your (bid|quote)|set your (bid|quote)|your quote/i.test(text)) o.role = 'maker';
+    else if (/trading phase:\s*you can buy|you can buy, sell/i.test(text)) o.role = 'taker';
+    else if (me && maker) o.role = me === maker ? 'maker' : 'taker';
+    delete o.me; delete o.maker;
+
+    // After settlement: P&L
+    const settleM = text.match(new RegExp('settles at ' + N, 'i')) || text.match(new RegExp('(?:actual realization was|true value) ' + N, 'i'));
+    const shown = [];
+    const rs = new RegExp('(netting you|you made|you lost)\\s*' + N, 'gi');
+    while ((m = rs.exec(text))) { let v = toNum(m[2]); if (/lost/i.test(m[1]) && v > 0) v = -v; shown.push(v); }
+    const myTrades = [];
+    const rm = new RegExp('you (bought|sold) ' + N + '(?: units?)? at ' + N, 'gi');
+    while ((m = rm.exec(text))) myTrades.push({ by: 'me', action: /b/i.test(m[1]) ? 'buy' : 'sell', units: toNum(m[2]), price: toNum(m[3]) });
+    const botTrades = [];
+    const rb = new RegExp('player \\d (bought|sold) ' + N + ' units?(?: at ' + N + ')?', 'gi');
+    while ((m = rb.exec(text))) botTrades.push({ by: 'bot', action: /b/i.test(m[1]) ? 'buy' : 'sell', units: toNum(m[2]), price: m[3] ? toNum(m[3]) : null });
+    const isResult = !!settleM || shown.length || /you reported|your report|report your p/i.test(low);
+    if (isResult && (shown.length || myTrades.length || botTrades.length || /did not trade|no trade/i.test(low))) {
+      const q = text.match(new RegExp('quoted ' + N + ' at ' + N, 'i')) || text.match(new RegExp('your quote ' + N + ' ?[-–] ?' + N, 'i'));
+      o.kind = 'pnl';
+      if (settleM) o.settle = toNum(settleM[1]);
+      if (q) { o.bid = toNum(q[1]); o.ask = toNum(q[2]); }
+      if (shown.length) { o.trades = shown.map(v => ({ by: 'bot', action: 'buy', units: 1, price: null, shown: v })); o.fromShown = true; }
+      else if (myTrades.length) { o.trades = myTrades; o.role = 'taker'; }
+      else if (botTrades.length) { o.trades = botTrades; o.role = 'maker'; }
+      else o.trades = [{ by: 'me', action: 'buy', units: 0, price: 0, shown: 0 }];    // no trade: P&L 0
+      return o;
+    }
+
+    // Before settlement: a decision. Bid/ask shown by the market maker.
+    const ba = text.match(new RegExp('bid\\s*(?:ask\\s*)?' + N + '\\s*(?:ask\\s*)?' + N, 'i'));
+    if (/trading phase|market maker|bid|ask/i.test(low) && (o.kind === 'trade' || o.kind === 'pnl' || o.kind === 'other' || o.kind === 'none' || !o.kind)) {
+      o.kind = 'trade';
+      if (ba && o.role !== 'maker') { o.bid = toNum(ba[1]); o.ask = toNum(ba[2]); }
+      const sp = text.match(new RegExp('(?:min(?:imum)?\\.? spread|spread (?:of|at least|minimum))\\D{0,12}' + N, 'i'));
+      if (sp) o.minSpread = toNum(sp[1]);
+    }
+    return o;
+  }
+
   // Work out my role from the player marked "You" and the player labelled "Market Maker", when both were read
   function fixRole(o) {
     const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -290,6 +353,7 @@
   function solveGame(o) {
     try {
       fixRole(o);
+      fromText(o);
       const k = String(o && o.kind || '').toLowerCase();
       if (k === 'pnl') return pnl(o);
       if (k === 'trade') return trade(o);
