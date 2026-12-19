@@ -97,10 +97,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797723729"></script>
+<script src="game.js?v=1797724015"></script>
 <script>
 (() => {
-  const VERSION = '1797723729';
+  const VERSION = '1797724015';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -280,8 +280,11 @@
       const cards = (Array.isArray(input.cards) ? input.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
       const round = ((String(out.text || '').match(/round\s*(\d+)/i) || [])[1]) || null;
       if (cards.length >= 3 && !+input.hidden) {
-        lastS = { S: cards.reduce((a, b) => a + b, 0), at: Date.now(), round, cards };
-        $('sNote').textContent = `Cards seen: ${cards.join(' + ')} = ${lastS.S}`;
+        const w = String(out.text || '').match(/cards?\s+(10|[2-9]|[ajqk]|aces?|kings?|queens?|jacks?)s?\s+(?:is|are)?\s*worth\s+([+\-−]?\s*\d+)/i);
+        const rk = w ? ({ a: 14, ace: 14, k: 13, king: 13, q: 12, queen: 12, j: 11, jack: 11 }[w[1].toLowerCase().replace(/s$/, '')] || +w[1]) : null;
+        const vals = w ? cards.map(v => v === rk ? +w[2].replace('−', '-').replace(/\s+/g, '') : v) : cards;
+        lastS = { S: vals.reduce((a, b) => a + b, 0), at: Date.now(), round, cards: vals };
+        $('sNote').textContent = `Cards seen: ${lastS.cards.join(' + ')} = ${lastS.S}`;
       } else if (lastS && Date.now() - lastS.at < 120000 && (!round || !lastS.round || round === lastS.round)) {
         input.rememberedS = lastS.S;
       }

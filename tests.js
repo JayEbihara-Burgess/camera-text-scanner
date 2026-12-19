@@ -59,6 +59,15 @@ const cases = [
   ['3 hidden, edge 3 → 5', 'Sell 5', { game: 'trading', slots: ['hidden', 'hidden', 'hidden'], bid: 27, ask: 29, youAreMaker: false, text: 'Trading phase' }],
   ['0 hidden, any edge → max', 'Sell max', { game: 'trading', slots: ['9', '9', '9'], bid: 28, ask: 30, youAreMaker: false, text: 'Trading phase: You can buy, sell, or skip.' }],
   ['0 hidden, I am MM → S at S+1', '27 at 28', { game: 'trading', slots: ['9', '9', '9'], youAreMaker: true, text: 'Set your bid and ask.' }],
+  // ---- "Card X is worth Y" events ----
+  ['R7: 9 worth −10, 9 3 5 4 up, 1 down, I am MM → 6 at 10', '6 at 10', { game: 'trading', slots: ['9', '3', '5', '4', 'hidden'], youAreMaker: true,
+    text: 'Player 3 You Market Maker\nSet your bid and ask.\nEvent: Card 9 is worth -10 this round.' }],
+  ['R7 P&L at the reveal: S = −10+3+5+4+12 = 14 (sold 10 at 27)', '+130', { game: 'trading', slots: ['9', '3', '5', '4', 'Q'],
+    text: 'You sold 10 units at 27.\nWhat was your profit or loss this round?\nEvent: Card 9 is worth -10 this round.' }],
+  ['Ace worth 30, bot MM 20/22, A up, 2 down → FV ≈ 46 → buy max (capped)', 'Buy max', { game: 'trading', slots: ['A', 'hidden', 'hidden'], bid: 20, ask: 22, youAreMaker: false,
+    text: 'Trading phase: You can buy, sell, or skip.\nEvent: Card A is worth 30 this round.' }],
+  ['King worth 0, K + 5 up, 1 down → FV 12, ask 11 → edge 1', 'Skip', { game: 'trading', slots: ['K', '5', 'hidden'], bid: 9, ask: 11, youAreMaker: false,
+    text: 'Trading phase: You can buy, sell, or skip.\nEvent: Card King is worth 0 this round.' }],
   // ---- Higher or Lower ----
   ['Hi-Lo 9, gone 2 5 J', 'Lower 33%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11] }],
   ['Hi-Lo 7, left A 4 8 Q K', 'Higher 20%', { game: 'hilo', deck: 13, showing: 7, turned: [2, 3, 5, 6, 9, 10, 11] }],

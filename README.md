@@ -9,7 +9,7 @@ A small web app for iPad/iPhone (Safari) to check answers in practice games: the
 Gemini only *reads* the question. The maths is done in `game.js`:
 
 - **Trading Game** (cards 2–10, J=11, Q=12, K=13, A=14; 3, 5 or more cards; S = sum of all of them):
-  - FV = face-up total + 8 per face-down card (market events: "only 7 or less" → 4.5 each, "only 10 or higher" → 12 each; black/red/even/odd stay 8). U ≈ 4 / 5 / 6–7 for 1 / 2 / 3 hidden.
+  - FV = face-up total + 8 per face-down card (market events: "only 7 or less" → 4.5 each, "only 10 or higher" → 12 each; "Card X is worth Y" → that rank counts as Y and hidden cards average (104 − X + Y) ÷ 13; black/red/even/odd stay 8). U ≈ 4 / 5 / 6–7 for 1 / 2 / 3 hidden.
   - Bot is market maker: trade the side with the edge, sized by hidden cards — 1 hidden: skip under 2, 5–10 units for 2–3, 15–20 for 4–7, max at 8+; 2 hidden: skip under 3, 5–10 for 3–4, 15–20 for 5–9, max at 10+; 3+ hidden: skip under 3, 5–10 for 3–6, 15–20 for 7–12, max at 13+. 0 hidden (or no possible loss) → max. Every size is capped so the worst-case loss is at most half the budget (buy: ask − (face-up + 2 per hidden); sell: (face-up + 14 per hidden) − bid).
   - You are market maker: centred on FV, spread 1 with 0 hidden (S at S + 1), 4 with 1 hidden, 6 with 2+ hidden.
   - P&L: bought → units × (S − price); sold → units × (price − S); one signed whole number. Press while all the cards are face up (they show for about 5 seconds); the app remembers S for that round so a press after they flip back still works. If it never saw all the cards it says so — it never guesses.

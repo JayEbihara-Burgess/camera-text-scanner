@@ -195,8 +195,9 @@
     if (!trades.some(tr => num(tr.units))) return { input: 'No trade this round', kind: 'game', answer: '0' };
     // S: printed settle value, else the 3 face-up cards, else a total remembered from a photo taken while they were face up
     let S = num(o.settle), how = 'settles at';
-    const cards = cardsOf(o), hidden = num(o.hidden) || 0;
-    if (S === null && cards.length >= 3 && hidden === 0) { S = cards.reduce((a, b) => a + b, 0); how = cards.join(' + '); }
+    const worth = cardWorth(o.text);
+    const cards = applyWorth(cardsOf(o), worth), hidden = num(o.hidden) || 0;
+    if (S === null && cards.length >= 3 && hidden === 0) { S = cards.reduce((a, b) => a + b, 0); how = cards.join(' + ') + (worth ? ` (event: ${worth.rank} = ${worth.value})` : ''); }
     if (S === null && num(o.rememberedS) !== null) { S = num(o.rememberedS); how = `remembered from the reveal`; }
     if (S === null) return { input: 'Every card must be face up to work out S — press while they show', kind: 'game', answer: "Didn't see all the cards" };
     const maker = String(o.role || '').toLowerCase() === 'maker';
@@ -220,8 +221,26 @@
 
   // Market events change what a face-down card is worth (average, lowest, highest):
   // only 7 or less → 4.5 (2–7); only 10 or higher → 12 (10–14); black / red / even / odd ("uneven") → 8 (2–14)
+  // "Card 9 is worth -10 this round": that rank counts at the new value
+  const RANKWORD = { a: 14, ace: 14, aces: 14, k: 13, king: 13, kings: 13, q: 12, queen: 12, queens: 12, j: 11, jack: 11, jacks: 11 };
+  function cardWorth(text) {
+    const m = String(text || '').match(/cards?\s+(10|[2-9]|[ajqk]|aces?|kings?|queens?|jacks?)s?\s+(?:is|are)?\s*worth\s+([+\-−]?\s*\d+)/i);
+    if (!m) return null;
+    const r = String(m[1]).toLowerCase();
+    const rank = RANKWORD[r] || +r;
+    const value = +String(m[2]).replace('−', '-').replace(/\s+/g, '');
+    return rank >= 2 && rank <= 14 && !isNaN(value) ? { rank, value } : null;
+  }
+  const applyWorth = (cards, w) => w ? cards.map(v => v === w.rank ? w.value : v) : cards;
+
   function eventValues(text) {
     const t = String(text || '').toLowerCase();
+    const w = cardWorth(text);
+    if (w) {
+      const per = (104 - w.rank + w.value) / 13;                                // average card with that rank re-valued
+      return { per: Math.round(per * 100) / 100, lo: Math.min(2, w.value), hi: Math.max(14, w.value), worth: w,
+               note: `event: ${w.rank === 14 ? 'A' : w.rank === 13 ? 'K' : w.rank === 12 ? 'Q' : w.rank === 11 ? 'J' : w.rank} = ${w.value} · hidden ≈ ${Math.round(per * 10) / 10} each` };
+    }
     if (/(worth|value[sd]?|cards?)\s*(of\s*)?7\s*(or|and)\s*(less|lower|below|under)|7 or lower|≤\s*7|below 8/.test(t)) return { per: 4.5, lo: 2, hi: 7, note: 'event: 7 or less → 4.5 each' };
     if (/10\s*(or|and)\s*(more|higher|above|over)|≥\s*10|above 9|ten or higher/.test(t)) return { per: 12, lo: 10, hi: 14, note: 'event: 10 or higher → 12 each' };
     return { per: 8, lo: 2, hi: 14, note: '' };
@@ -245,10 +264,10 @@
   }
 
   function trade(o) {
-    const cards = cardsOf(o), hidden = num(o.hidden);
+    const ev = eventValues(o.text);
+    const cards = applyWorth(cardsOf(o), ev.worth), hidden = num(o.hidden);
     if (hidden === null) return null;
     const up = cards.reduce((a, b) => a + b, 0);
-    const ev = eventValues(o.text);
     const fv = up + ev.per * hidden;
     const U = hidden === 0 ? 0 : hidden === 1 ? 4 : hidden === 2 ? 5 : '6–7';
     const n = cards.length + hidden;
