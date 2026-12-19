@@ -1,11 +1,17 @@
 # Camera Text Scanner
 
-A single-page web app that opens your phone's camera and transcribes any words, numbers or symbols it sees. Text recognition runs entirely in the browser with [Tesseract.js](https://github.com/naptha/tesseract.js), so images never leave the device.
+A single-page web app that opens your phone's camera, transcribes any words, numbers or symbols it sees, and **solves any equation in view**. Text recognition runs entirely in the browser with [Tesseract.js](https://github.com/naptha/tesseract.js), so images never leave the device.
 
 ## Features
 
+- **Auto-scan starts as soon as the camera opens**, re-reading every 2 seconds; the answer updates (with a buzz) only when a new equation appears
+- **Equation solving** (`solver.js`, using math.js):
+  - arithmetic: `12 × 7 =`, `3 + 4 × 2`, `√16 + 2 =`
+  - checking: `2 + 3 = 6` → ✗ not quite — 2 + 3 = 5
+  - one unknown: `3x + 4 = 19`, `x² − 5x + 6 = 0`, `2^x = 32`, `4y − 7 = 2y + 1`
+- **Maths mode** limits recognition to maths characters for better accuracy
 - Rear camera by default, with a **Flip camera** button
-- **Scan** button for a one-off read, or **Live** mode that re-reads every 1.5 seconds
+- **Scan** button for a one-off read; **Auto-scan** can be switched off
 - **Scan inside box only** to focus on one line or label (turn off to read the whole view)
 - **Numbers only** mode for meter readings, codes, prices and so on
 - Copy / Share the result, plus a list of your last 10 scans
@@ -33,3 +39,4 @@ Then open `http://localhost:8000` on the same computer. To test on a phone local
 - The first scan downloads the English language model (~10 MB); after that it's cached.
 - Best results: good light, hold steady, and fill the box with the text.
 - Handwriting is hit-and-miss; printed text works well.
+- Only one unknown per equation (no simultaneous equations). Because OCR often reads a superscript `x²` as `x2` or `x*2`, a letter followed directly by a digit is treated as a power.

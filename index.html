@@ -57,6 +57,20 @@
   .row { display: flex; gap: 10px; margin-top: 10px; }
   .row button { flex: 1; padding: 10px; }
 
+  .solutions { background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px; margin-bottom: 14px; }
+  .solutions h2 { font-size: 1rem; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  .solutions h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; }
+  .eq { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+  .eq.new { border-color: var(--ok); animation: pop .5s ease; }
+  @keyframes pop { from { transform: scale(.97); } to { transform: scale(1); } }
+  .eq .q { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .9rem; }
+  .eq .a { font-size: 1.25rem; font-weight: 700; margin-top: 4px; color: var(--ok); word-break: break-word; }
+  .eq .a.bad { color: var(--warn); }
+  .empty { color: var(--muted); font-size: .9rem; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok);
+    margin-right: 6px; animation: blink 1s infinite alternate; }
+  @keyframes blink { to { opacity: .25; } }
   .history { margin-top: 16px; }
   .history h2 { font-size: 1rem; margin: 0 0 8px; }
   .history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -71,7 +85,7 @@
 <body>
 <main>
   <h1>Camera Text Scanner</h1>
-  <p class="sub">Point your camera at words, numbers or symbols and tap <b>Scan</b>. Everything runs on your device.</p>
+  <p class="sub">Point your camera at text or a maths problem. It scans automatically every 2 seconds and solves any equation it sees. Everything runs on your device.</p>
 
   <div class="viewer" id="viewer">
     <video id="video" playsinline muted autoplay></video>
@@ -86,7 +100,7 @@
   <div class="controls">
     <button id="startBtn" class="primary">Start camera</button>
     <button id="scanBtn" disabled>Scan</button>
-    <button id="liveBtn" disabled>Live: off</button>
+    <button id="liveBtn" disabled>Auto-scan: off</button>
   </div>
 
   <div class="options">
@@ -94,11 +108,17 @@
     <label>Mode
       <select id="mode">
         <option value="all">Words, numbers &amp; symbols</option>
+        <option value="maths">Maths (more accurate for equations)</option>
         <option value="digits">Numbers only</option>
       </select>
     </label>
     <label><button id="flipBtn" disabled style="padding:6px 10px">Flip camera</button></label>
   </div>
+
+  <section class="solutions">
+    <h2>Equations <small id="eqStatus"></small></h2>
+    <div id="eqList"><p class="empty">No equation spotted yet.</p></div>
+  </section>
 
   <section class="result">
     <div class="result-head">
@@ -126,6 +146,8 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
+<script src="solver.js"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -135,7 +157,8 @@
   const cropToggle = $('cropToggle'), modeSel = $('mode');
 
   let stream = null, facing = 'environment', worker = null, workerReady = null;
-  let busy = false, live = false, liveTimer = null, lastLiveText = '';
+  const AUTO_SCAN_MS = 2000;
+  let busy = false, live = false, liveTimer = null, lastLiveText = '', lastEqKey = '';
   const history = [];
 
   // ---------- status ----------
@@ -153,7 +176,7 @@
       showStatus('Loading text recognition…', 0);
       worker = await Tesseract.createWorker('eng', 1, {
         logger: m => {
-          if (m.status === 'recognizing text') showStatus('Reading text…', m.progress);
+          if (m.status === 'recognizing text') { if (live) progress.style.width = Math.round(m.progress * 100) + '%'; else showStatus('Reading text…', m.progress); }
           else if (m.progress != null && !live) showStatus(cap(m.status) + '…', m.progress);
         }
       });
@@ -191,7 +214,9 @@
     startBtn.classList.remove('primary');
     scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = false;
     scanBtn.classList.add('primary');
-    getWorker().catch(e => showStatus('Could not load OCR: ' + e.message));
+    getWorker()
+      .then(() => { if (stream) setLive(true); })   // start auto-scanning straight away
+      .catch(e => showStatus('Could not load OCR: ' + e.message));
   }
 
   function stopCamera() {
@@ -249,7 +274,17 @@
       d[i] = d[i + 1] = d[i + 2] = v;
     }
     ctx.putImageData(img, 0, 0);
-    return c;
+
+    // Add a white margin so text touching the edge of the box is still read
+    const pad = Math.round(c.height * 0.25);
+    const out = document.createElement('canvas');
+    out.width = c.width + pad * 2;
+    out.height = c.height + pad * 2;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#fff';
+    octx.fillRect(0, 0, out.width, out.height);
+    octx.drawImage(c, pad, pad);
+    return out;
   }
 
   // ---------- scan ----------
@@ -262,17 +297,23 @@
     try {
       const w = await getWorker();
       await w.setParameters({
-        tessedit_char_whitelist: modeSel.value === 'digits' ? '0123456789.,-+/:%£$€' : ''
+        tessedit_char_whitelist:
+          modeSel.value === 'digits' ? '0123456789.,-+/:%£$€' :
+          modeSel.value === 'maths'  ? '0123456789+-=xyzabnXY×÷*/().^²³√π?,: ' : ''
       });
       const { data } = await w.recognize(canvas);
       const text = cleanText(data.text);
+      const eqs = window.EquationSolver ? EquationSolver.findEquations(text) : [];
       if (fromLive) {
-        if (text && data.confidence > 55 && text !== lastLiveText) {
+        // Short maths lines often get a low confidence score, so equations aren't gated on it
+        if (text && (data.confidence > 50 || eqs.length) && text !== lastLiveText) {
           lastLiveText = text;
-          setResult(text, data.confidence);
+          setResult(text, data.confidence, eqs);
         }
+        updateEquations(eqs);
       } else {
-        setResult(text, data.confidence);
+        setResult(text, data.confidence, eqs);
+        updateEquations(eqs, true);
         if (!text) conf.textContent = 'No text found — try moving closer or adding light';
       }
     } catch (err) {
@@ -287,12 +328,38 @@
     return (t || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  function setResult(text, confidence) {
+  // Show solved equations; only refresh (and buzz) when a new one appears
+  function updateEquations(eqs, force) {
+    const key = eqs.map(e => e.input).join('|');
+    if (!eqs.length) {
+      if (force) { lastEqKey = ''; $('eqList').innerHTML = '<p class="empty">No equation found in that scan.</p>'; }
+      return;   // in live mode keep the last answer on screen
+    }
+    if (key === lastEqKey && !force) return;
+    lastEqKey = key;
+    const list = $('eqList');
+    list.innerHTML = '';
+    eqs.forEach(e => {
+      const div = document.createElement('div');
+      div.className = 'eq new';
+      const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
+      const a = document.createElement('div');
+      a.className = 'a' + (/^✗|no |not /.test(e.answer) ? ' bad' : '');
+      a.textContent = e.kind === 'arithmetic' ? '= ' + e.answer : e.answer;
+      div.append(q, a);
+      list.append(div);
+    });
+    $('eqStatus').textContent = 'updated ' + new Date().toLocaleTimeString();
+    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+  }
+
+  function setResult(text, confidence, eqs = []) {
     output.value = text;
     conf.textContent = text ? `Confidence ${Math.round(confidence)}%` : '';
     if (text) {
       if (navigator.vibrate) navigator.vibrate(30);
-      history.unshift({ text, time: new Date() });
+      const solved = eqs.map(e => `${e.input}  →  ${e.answer}`).join('\n');
+      history.unshift({ text: solved ? text + '\n\n' + solved : text, time: new Date() });
       if (history.length > 10) history.pop();
       renderHistory();
     }
@@ -315,13 +382,20 @@
   // ---------- live mode ----------
   function setLive(on) {
     live = on;
-    liveBtn.textContent = 'Live: ' + (on ? 'on' : 'off');
+    liveBtn.textContent = 'Auto-scan: ' + (on ? 'on' : 'off');
     liveBtn.classList.toggle('on', on);
-    clearInterval(liveTimer);
+    clearTimeout(liveTimer);
     if (on) {
       lastLiveText = '';
-      showStatus('Live scanning… hold text inside the box');
-      liveTimer = setInterval(() => scan({ fromLive: true }), 1500);
+      statusEl.style.display = 'block';
+      statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 2 s — hold text inside the box';
+      progress.style.width = '0%';
+      const loop = async () => {
+        if (!live) return;
+        await scan({ fromLive: true });
+        if (live) liveTimer = setTimeout(loop, AUTO_SCAN_MS);
+      };
+      liveTimer = setTimeout(loop, 300);
     } else if (!busy) {
       hideStatus();
     }
