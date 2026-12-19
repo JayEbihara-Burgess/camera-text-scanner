@@ -93,7 +93,7 @@
 </head>
 <body>
 <main>
-  <h1>Camera Text Scanner</h1>
+  <h1>Camera Text Scanner <small id="appVersion" style="font-size:.75rem;color:var(--muted);font-weight:400"></small></h1>
   <p class="sub">Point the camera at a question — maths, cards, odds, bet sizing — and press the button (earphone play/pause or Ask now). Only then is a picture sent to Gemini; the answer is read aloud.</p>
 
   <div class="layout">
@@ -117,6 +117,8 @@
       <section class="panel answer" id="answerPanel">
         <h2>Answer <small id="answerMeta"></small></h2>
         <div id="answerBody"><p class="empty">Press the button to ask…</p></div>
+        <details id="readBox" hidden style="margin-top:10px"><summary style="color:var(--muted);font-size:.85rem;cursor:pointer">What Gemini read</summary>
+          <pre id="readText" style="white-space:pre-wrap;word-break:break-word;font-size:.75rem;color:var(--muted);margin:8px 0 0;max-height:260px;overflow:auto"></pre></details>
       </section>
 
       <section class="panel">
@@ -153,10 +155,25 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="solver.js?v=1797716275"></script>
+<script src="solver.js?v=1797716623"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
+  const APP_VERSION = '1797716623';
+  $('appVersion').textContent = 'v' + APP_VERSION.slice(-6);
+  // Always run the newest version: GitHub Pages caches pages for up to 10 minutes, so check version.json directly
+  async function checkForUpdate() {
+    try {
+      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      const { v } = await r.json();
+      if (v && v !== APP_VERSION && !(window.__busy && window.__busy())) {
+        location.replace(location.pathname + '?v=' + v);          // new URL, so no cached copy is used
+      }
+    } catch (e) {}
+  }
+  checkForUpdate();
+  setInterval(checkForUpdate, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
   const video = $('video'), viewer = $('viewer'), startBtn = $('startBtn'), askBtn = $('askBtn'), flipBtn = $('flipBtn');
   const store = {
     get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -314,6 +331,7 @@
     sent: {},                // model -> recent request times (to stay under the per-minute limit)
     busy: false, abort: null, sentAt: 0, count: 0, waitUntil: 0
   };
+  window.__busy = () => gem.busy;
   const PER_MINUTE = 14;     // free tier allows 15 a minute per model; keep one spare
   const gemStatus = t => { $('gemStatus').textContent = t; };
   const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
@@ -507,7 +525,9 @@
       const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
       if (gem.abort !== ctrl) return;
       showGemError('');
-      const r = answerFrom(out);
+      $('readBox').hidden = false;
+      $('readText').textContent = (out.text ? out.text + '\n\n' : '') + JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => k !== 'text')));
+      const r = answerFrom(JSON.parse(JSON.stringify(out)));
       if (!r.e) { gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return; }
       const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
       showAnswer(r.e, secs, model);
