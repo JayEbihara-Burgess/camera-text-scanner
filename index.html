@@ -326,10 +326,11 @@
     '{"kind":"calc","expr": a plain calculator expression using + - * / ^ ( ) and decimals — fractions as (a/b), ÷ as /, × as *, ' +
     'percentages like 40%*580 for "40% of 580", an equation keeps its = sign e.g. 3*x+4=19}\n' +
     '2. Trading Game, reporting profit/loss after the market settles: {"kind":"pnl","role":"maker" if I am the market maker else "taker",' +
-    '"settle": the settlement value,"trades":[every trade listed, each {"by":"me" or "bot","action":"buy" or "sell" (as written for that player),' +
-    '"units":number,"price":number}]}\n' +
+    '"settle": the value the market SETTLES at (e.g. "the market settles at 23", "True value", "actual realization") — NEVER the "Fair value",' +
+    '"trades":[every trade listed, each {"by":"me" or "bot","action":"buy" or "sell" (as written for that player),"units":number,' +
+    '"price": the trade price,"shown": that trade\'s result for me if the screen prints it, e.g. "you made 12" = 12, "you lost 10" = -10, otherwise null}]}\n' +
     '3. Trading Game, before settlement (I must quote, or decide to buy/sell): {"kind":"trade","role":"maker" or "taker",' +
-    '"faceup":[value of each face-up card, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of face-down/unrevealed cards,' +
+    '"faceup":[value of EVERY face-up card on the table, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of face-down/unrevealed cards,' +
     '"event":"high10" if only cards 10 or higher remain, "low7" if only 7 or lower, otherwise "none",' +
     '"bid": the bid shown or null,"ask": the ask shown or null,"minSpread": the minimum spread allowed or null}\n' +
     '4. Higher or Lower: {"kind":"hilo","deck":13 or 52 (13 = one of each card),"showing": the current card as 1–13 (A=1, J=11, Q=12, K=13),' +

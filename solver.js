@@ -184,6 +184,12 @@
     const settle = num(o.settle);
     const trades = Array.isArray(o.trades) ? o.trades : [];
     if (settle === null || !trades.length) return null;
+    // If the screen prints each trade's result ("you made 12" / "you lost 10"), those are the most reliable numbers
+    const shown = trades.map(tr => num(tr.shown));
+    if (shown.length && shown.every(v => v !== null)) {
+      const tot = shown.reduce((a, b) => a + b, 0);
+      return { input: `P&L from the results shown: ${shown.map(signed).join(' ')}`, kind: 'game', answer: signed(tot) };
+    }
     let total = 0;
     const steps = [];
     for (const tr of trades) {
@@ -199,20 +205,40 @@
     return { input: `P&L (settle ${settle}) · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
   }
 
-  // Trading Game decisions: fair value = face-up total + 8 per hidden card (12 / 4.5 after market events)
+  // Fair value = face-up total + hidden cards × average of the cards still in the deck.
+  // A full deck (2–14, four of each) averages 8; the exact remaining average matches the game (e.g. 2 face up, 2 hidden → 18.2).
+  function fairValue(faceup, hidden, ev) {
+    const left = {};
+    for (let v = 2; v <= 14; v++) left[v] = 4;
+    faceup.forEach(v => { if (left[v] > 0) left[v]--; });
+    let vals = Object.keys(left).map(Number);
+    if (/high|10/.test(ev)) vals = vals.filter(v => v >= 10);        // market event: only 10 or higher
+    else if (/low|7/.test(ev)) vals = vals.filter(v => v <= 7);      // market event: only 7 or lower
+    let n = 0, sum = 0;
+    vals.forEach(v => { n += left[v]; sum += v * left[v]; });
+    const avg = n ? sum / n : 8;
+    return faceup.reduce((a, b) => a + b, 0) + hidden * avg;
+  }
+
+  // Trading Game decisions
   function trade(o) {
     const faceup = (Array.isArray(o.faceup) ? o.faceup : []).map(num).filter(v => v !== null);
     const hidden = num(o.hidden);
     if (hidden === null) return null;
-    const ev = String(o.event || '').toLowerCase();
-    const per = /high|10/.test(ev) ? 12 : /low|7/.test(ev) ? 4.5 : 8;
-    const fv = faceup.reduce((a, b) => a + b, 0) + per * hidden;
+    const fv = fairValue(faceup, hidden, String(o.event || '').toLowerCase());
     const role = String(o.role || '').toLowerCase();
     const bid = num(o.bid), ask = num(o.ask);
     const fvTxt = `fair value ${Math.round(fv * 10) / 10}`;
     if (role === 'maker' || (bid === null && ask === null)) {
       const spread = num(o.minSpread) || 1;
-      const b = Math.floor(fv - spread / 2 + 1e-9);
+      // bid and ask are whole numbers; choose the quote whose range contains fair value with its centre closest to it
+      let best = null;
+      for (let b = Math.floor(fv - spread) - 1; b <= Math.ceil(fv) + 1; b++) {
+        if (b - 1e-9 > fv || b + spread + 1e-9 < fv) continue;
+        const d = Math.abs(b + spread / 2 - fv);
+        if (!best || d < best.d - 1e-9) best = { b, d };
+      }
+      const b = best ? best.b : Math.floor(fv - spread / 2);
       return { input: `Market maker · ${fvTxt} · min spread ${spread}`, kind: 'game', answer: `${b} at ${b + spread}` };
     }
     const buyEdge = ask !== null ? fv - ask : -Infinity;
