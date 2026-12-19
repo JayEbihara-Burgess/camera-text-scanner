@@ -129,10 +129,10 @@
           <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
         </div>
         <div class="pickrow">
-          <label>Games &amp; reasoning model <select id="gemModel"></select></label>
-          <label>Thinking <select id="gemLevel"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+          <label>Thinking <select id="gemLevel"><option value="off">Off (fastest)</option><option value="low">Low</option></select></label>
+          <span id="modelUsed"></span>
         </div>
-        <p class="hint">Mental maths uses the fast Flash-Lite model (no thinking) and is worked out exactly on the iPad. Games, odds and bet sizing use the model above with your rules.</p>
+        <p class="hint">Everything uses the fast Flash-Lite model with your rules. Calculations are worked out exactly on the iPad.</p>
         <p class="hint err" id="gemError" hidden></p>
         <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
           Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
@@ -299,8 +299,7 @@
     key: store.get('gemKey') || '',
     speak: store.get('gemSpeak') !== '0',
     noThinkingCfg: store.get('gemNoThinkCfg') === '1',
-    smartModel: store.get('gemSmartModel') || '',          // games & reasoning model (Flash)
-    level: store.get('gemLevel') || 'medium',               // thinking level for that model
+    level: store.get('gemLevelLite') || 'off',              // thinking for the single fast model
     rules: store.get('gemRules') || DEFAULT_RULES,
     models: JSON.parse(store.get('gemModels2') || 'null') || ['gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest'],
     cooldown: {},            // model -> time it can be used again
@@ -312,39 +311,35 @@
   const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
   const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission|denied|referer|referrer|not enabled|disabled/i.test(msg);
 
-  // Fast model (Flash-Lite, no thinking): read the question and say whether it's a plain calculation
-  const FAST_PROMPT = 'Look at this photo and find the main question (the largest one). Do not explain. Reply with JSON only: ' +
+  // One fast request: read the main question, say if it's a plain calculation, and answer it using the rules
+  const PROMPT = 'Look at this photo and answer the main question on the screen (the largest one). ' +
+    'Follow the rules and strategy in your instructions exactly where they apply. Do not explain. Reply with JSON only: ' +
     '{"kind": "calc" if it is a straightforward calculation with a numeric answer (arithmetic, percentages, fractions, decimals, powers, ' +
-    'or an equation with one unknown); "other" for anything else (cards, games, probability, odds, bet sizing, trading, logic, words); ' +
+    'or an equation with one unknown); "other" for anything else (cards, Higher or Lower, the Trading Game, odds, bet sizing, logic); ' +
     '"none" if no question is visible, ' +
     '"expr": only for calc — the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
-    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19)}.';
-
-  // Reasoning model (Flash, medium thinking) with the user's rules
-  const SMART_PROMPT = 'Answer the main question shown in this photo (the largest one on the screen). ' +
-    'Follow the rules and strategy in your instructions exactly where they apply. ' +
-    'Reply with JSON only: {"answer": the final answer only, as short as possible — e.g. "Higher 33%", "Stand aside", "Buy 5", "Sell 10", "Skip", ' +
-    '"24 at 25", "-12", a number, or a simplified fraction like 7/6. No explanation, no working.}';
+    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19), ' +
+    '"answer": the final answer only, as short as possible — e.g. "Lower 33%", "Stand aside", "Buy 5", "Sell 10", "Skip", "24 at 25", ' +
+    'a number, or a simplified fraction like 7/6}.';
 
   const ver = n => (String(n).match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
   const isLite = m => /lite/.test(m);
 
   function thinkingConfigFor(model, level) {
-    if (gem.thinkMode === 'none') return null;
-    if (gem.thinkMode === 'budget' || ver(model) < 3) return { thinkingBudget: { low: 512, medium: 2048, high: 8192 }[level] || 2048 };
-    return { thinkingLevel: level };
+    if (gem.noThinkingCfg) return null;
+    if (level !== 'low') return { thinkingBudget: 0 };                         // off = fastest
+    if (gem.thinkMode === 'budget' || ver(model) < 3) return { thinkingBudget: 512 };
+    return { thinkingLevel: 'low' };
   }
 
   async function geminiCall(model, b64, signal, opts = {}) {
-    const smart = !!opts.smart;
-    const generationConfig = { temperature: smart ? 0.2 : 0, maxOutputTokens: smart ? 8192 : 200 };
+    const generationConfig = { temperature: 0, maxOutputTokens: gem.level === 'low' ? 2048 : 300 };
     if (!gem.simple) generationConfig.responseMimeType = 'application/json';
-    if (smart) { const tc = thinkingConfigFor(model, gem.level); if (tc) generationConfig.thinkingConfig = tc; }
-    else if (!gem.simple && !gem.noThinkingCfg) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no thinking = fast
-    const parts = [{ text: smart ? SMART_PROMPT : FAST_PROMPT }];
+    const tc = thinkingConfigFor(model, gem.level); if (tc) generationConfig.thinkingConfig = tc;
+    const parts = [{ text: PROMPT }];
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
     const req = { contents: [{ role: 'user', parts }], generationConfig };
-    if (smart && gem.rules.trim()) req.systemInstruction = { parts: [{ text: 'Rules and strategy to follow:\n' + gem.rules }] };
+    if (gem.rules.trim()) req.systemInstruction = { parts: [{ text: 'Rules and strategy to follow:\n' + gem.rules }] };
     (gem.sent[model] = gem.sent[model] || []).push(Date.now());
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal,
@@ -355,11 +350,8 @@
     if (!res.ok) {
       const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
       if (res.status === 400 && /thinking/i.test(msg)) {
-        if (smart && gem.thinkMode !== 'none') {            // level not accepted -> try a budget -> then none
-          gem.thinkMode = gem.thinkMode === 'budget' ? 'none' : 'budget';
-          return geminiCall(model, b64, signal, opts);
-        }
-        if (!smart && !gem.noThinkingCfg) { gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1'); return geminiCall(model, b64, signal, opts); }
+        if (gem.level === 'low' && gem.thinkMode !== 'budget') { gem.thinkMode = 'budget'; return geminiCall(model, b64, signal, opts); }
+        if (!gem.noThinkingCfg) { gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1'); return geminiCall(model, b64, signal, opts); }
       }
       if (res.status === 400 && !gem.simple && !isKeyError(msg) && !/not found|model/i.test(msg)) {
         gem.simple = true; return geminiCall(model, b64, signal, opts);
@@ -389,20 +381,9 @@
     return gem.models;
   }
 
-  // Games model: the user's choice; by default the long-established gemini-2.5-flash (newest models are the busiest)
-  function smartOrder() {
-    const full = gem.models.filter(m => !isLite(m));
-    const first = gem.smartModel && full.includes(gem.smartModel) ? gem.smartModel
-      : (full.find(m => m === 'gemini-2.5-flash') || full[0]);
-    return [first, ...full.filter(m => m !== first)].filter(Boolean);
-  }
+  // Flash-Lite first (fastest); Flash models only as a backup if every Lite model is busy
   function fastOrder() { return [...gem.models.filter(isLite), ...gem.models.filter(m => !isLite(m))]; }
-  function fillModelPicker() {
-    const sel = $('gemModel'), full = gem.models.filter(m => !isLite(m)), cur = smartOrder()[0];
-    sel.innerHTML = '';
-    full.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.append(o); });
-    if (cur) sel.value = cur;
-  }
+  function fillModelPicker() {}
 
   // The first model in the list that isn't cooling down and is under its per-minute budget
   function pickModel(order) {
@@ -425,7 +406,7 @@
 
   // Send, moving down the list when a model is at its limit, overloaded ("high demand") or unavailable
   async function callWithFallback(b64, signal, opts = {}) {
-    const order = opts.smart ? smartOrder() : fastOrder();
+    const order = fastOrder();
     let retriedBusy = false;
     for (let attempt = 0; attempt < order.length + 2; attempt++) {
       const model = pickModel(order);
@@ -458,41 +439,23 @@
     const n = ++gem.count;
     setStatus(`Question #${n}: asking Gemini…`, 'busy');
     gemStatus(`sending #${n}…`);
-    const b64 = snapshotJpeg();
-    // Both start at once: the fast model reads it, the reasoning model works on it
-    const smartCtrl = new AbortController();
-    ctrl.signal.addEventListener('abort', () => smartCtrl.abort());
-    const smartP = callWithFallback(b64, smartCtrl.signal, { smart: true });
-    smartP.catch(() => {});
-    const done = (e, model) => {
+    try {
+      const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
       if (gem.abort !== ctrl) return;
       showGemError('');
-      const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
-      showAnswer(e, secs, model);
-      gemStatus(`#${n} answered in ${secs} s`);
-      setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
-    };
-    try {
-      let fast = null;
-      try { fast = await callWithFallback(b64, ctrl.signal); } catch (e) { if (e.name === 'AbortError') throw e; }
-      if (gem.abort !== ctrl) return;
-      const kind = fast ? String(fast.out.kind || (fast.out.expr ? 'calc' : '')).toLowerCase() : '';
-      const calc = kind === 'calc' && window.EquationSolver ? EquationSolver.solveExpr(String(fast.out.expr || '')) : null;
-      if (calc) {                                             // mental maths: exact answer now, cancel the slower request
-        smartCtrl.abort();
-        return done(calc, fast.model);
-      }
-      if (kind === 'none') {
-        smartCtrl.abort();
+      const kind = String(out.kind || (out.expr ? 'calc' : '')).toLowerCase();
+      const ans = String(out.answer || '').trim().replace(/^[a-z]\s*=\s*/i, '').replace(/\s*\(≈.*\)\s*$/, '');
+      if (kind === 'none' || (!ans && !out.expr)) {
         gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return;
       }
-      setStatus(`Question #${n}: thinking (${smartOrder()[0] || 'Gemini Flash'}, ${gem.level})…`, 'busy');
-      gemStatus(`thinking #${n}…`);
-      const { out, model } = await smartP;
-      if (gem.abort !== ctrl) return;
-      const ans = String(out.answer || '').trim().replace(/^[a-z]\s*=\s*/i, '');
-      if (!ans) { gemStatus(`#${n}: no answer`); setStatus('No answer — point the camera at the question and press again', 'on'); speakText('no answer'); return; }
-      done({ input: 'Gemini', kind: 'gemini', answer: ans }, model);
+      // Calculations: exact answer worked out on the device from Gemini's reading; otherwise Gemini's answer
+      const calc = kind === 'calc' && window.EquationSolver ? EquationSolver.solveExpr(String(out.expr || '')) : null;
+      const e = calc || { input: 'Game / reasoning', kind: 'gemini', answer: ans };
+      const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
+      showAnswer(e, secs, model);
+      $('modelUsed').textContent = model;
+      gemStatus(`#${n} answered in ${secs} s`);
+      setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
     } catch (e) {
       if (e.name === 'AbortError') return;
       if (e.status === 429) {
@@ -513,7 +476,7 @@
   function showAnswer(e, secs, model) {
     const body = $('answerBody');
     body.innerHTML = '';
-    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.kind === 'gemini' ? 'Game / reasoning' : e.input;
+    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
     const a = document.createElement('div'); a.className = 'a' + (/^✗|^no /.test(e.answer) ? ' bad' : '');
     if (e.answer.length > 14) a.style.fontSize = '1.6rem';
     a.textContent = e.answer;
@@ -580,10 +543,8 @@
   // =====================================================================
   $('gemKey').value = gem.key;
   $('gemSpeak').checked = gem.speak;
-  fillModelPicker();
-  $('gemModel').onchange = () => { gem.smartModel = $('gemModel').value; store.set('gemSmartModel', gem.smartModel); };
   $('gemLevel').value = gem.level;
-  $('gemLevel').onchange = () => { gem.level = $('gemLevel').value; store.set('gemLevel', gem.level); gem.thinkMode = ''; };
+  $('gemLevel').onchange = () => { gem.level = $('gemLevel').value; store.set('gemLevelLite', gem.level); gem.thinkMode = ''; };
   $('rules').value = gem.rules;
   $('rulesSave').onclick = () => { gem.rules = $('rules').value; store.set('gemRules', gem.rules); $('rulesSaved').textContent = 'saved ✓'; };
   $('rulesReset').onclick = () => { $('rules').value = DEFAULT_RULES; gem.rules = DEFAULT_RULES; store.set('gemRules', DEFAULT_RULES); $('rulesSaved').textContent = 'defaults restored ✓'; };

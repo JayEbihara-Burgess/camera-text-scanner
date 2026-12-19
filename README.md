@@ -5,11 +5,11 @@ A single-page web app for iPhone and iPad (Safari) that watches the camera and a
 ## How it works
 
 - Tap the camera area once: the camera and read-aloud start. **Nothing is sent until you press the button** (earphone play/pause, AirPods stem, or Ask now).
-- Each press sends the picture to **two models at once**:
-  - **Flash-Lite** (no thinking) reads it. If it's a plain calculation (arithmetic, percentages, fractions, decimals, one-unknown equations), the answer is worked out **exactly on the device** in about a second and the other request is cancelled.
-  - **Gemini Flash** (thinking level Low / Medium / High, default Medium) answers everything else — Higher or Lower, the Trading Game, odds, bet sizing — following the **Rules & strategy** box, which is sent with every request and can be edited on the device.
-- Answers are shown and read aloud as just the answer ("89", "7/6", "Lower 50%", "Buy 5").
-- The games model defaults to the long-established `gemini-2.5-flash` (newest models are the busiest) and can be changed in a dropdown. If a model is overloaded it retries once, then moves to the next Flash model.
+- Each press sends **one** small picture to **Gemini Flash-Lite** (thinking off by default, for speed) together with the **Rules & strategy** box (editable on the device).
+  - Plain calculations (arithmetic, percentages, fractions, decimals, one-unknown equations) are worked out **exactly on the device** from Gemini's reading.
+  - Everything else (Higher or Lower, the Trading Game, odds, bet sizing) uses Gemini's answer, following the rules.
+- Answers are shown and read aloud as just the answer ("89", "7/6", "Lower 33%", "Buy 5").
+- If a model is overloaded it retries once, then moves to the next model (Flash models are used only as a backup).
 - **Free-tier limits**: each Gemini model allows about 15 requests a minute. The app keeps under that, and when one model is used up it switches straight to the next available model (each has its own allowance) instead of waiting.
 - **Earphones**: play/pause (middle button on wired earphones, or squeeze an AirPods stem) asks Gemini immediately.
 - Full camera picture (no cropping), iPad layout, and a watchdog that restarts the camera if it freezes or goes black.
