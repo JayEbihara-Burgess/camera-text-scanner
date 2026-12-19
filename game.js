@@ -218,48 +218,71 @@
     return { input: `S = ${S} (${how}) · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
   }
 
-  // Market events change what a face-down card is worth: only 7 or less → 4.5 (worst 7); only 10 or higher → 12;
-  // black / red / even / odd ("uneven") → still 8
+  // Market events change what a face-down card is worth (average, lowest, highest):
+  // only 7 or less → 4.5 (2–7); only 10 or higher → 12 (10–14); black / red / even / odd ("uneven") → 8 (2–14)
   function eventValues(text) {
     const t = String(text || '').toLowerCase();
-    if (/(worth|value[sd]?|cards?)\s*(of\s*)?7\s*(or|and)\s*(less|lower|below|under)|7 or lower|≤\s*7|below 8/.test(t)) return { per: 4.5, worst: 7, note: 'event: 7 or less → 4.5 each' };
-    if (/10\s*(or|and)\s*(more|higher|above|over)|≥\s*10|above 9|ten or higher/.test(t)) return { per: 12, worst: 14, note: 'event: 10 or higher → 12 each' };
-    return { per: 8, worst: 14, note: '' };
+    if (/(worth|value[sd]?|cards?)\s*(of\s*)?7\s*(or|and)\s*(less|lower|below|under)|7 or lower|≤\s*7|below 8/.test(t)) return { per: 4.5, lo: 2, hi: 7, note: 'event: 7 or less → 4.5 each' };
+    if (/10\s*(or|and)\s*(more|higher|above|over)|≥\s*10|above 9|ten or higher/.test(t)) return { per: 12, lo: 10, hi: 14, note: 'event: 10 or higher → 12 each' };
+    return { per: 8, lo: 2, hi: 14, note: '' };
   }
 
-  // Before settlement. FV = face-up total + 8 per face-down card (adjusted for market events), any number of cards.
+  // Strategy: FV = face-up + 8 per hidden card; U ≈ 4 / 5 / 6–7 for 1 / 2 / 3 hidden.
+  // Bot market maker: size by edge and hidden cards (table); 0 hidden or no possible loss → max;
+  // cap every size so the worst-case loss ≤ half the budget.
+  // Me market maker: centre on FV; spread 1 (0 hidden: S at S+1), 4 (1 hidden), 6 (2+ hidden).
+  const SIZE_TABLE = {            // [skip below, band A (5–10) up to, band B (15–20) up to]; at or above band B's end → max
+    1: { skip: 2, a: 4, b: 8 },
+    2: { skip: 3, a: 5, b: 10 },
+    3: { skip: 3, a: 7, b: 13 }
+  };
+  function sizeFor(edge, hidden) {
+    const r = SIZE_TABLE[Math.min(3, hidden)];
+    if (edge < r.skip) return 0;
+    if (edge < r.a) return edge < (r.skip + r.a) / 2 ? 5 : 10;
+    if (edge < r.b) return edge < (r.a + r.b) / 2 ? 15 : 20;
+    return Infinity;              // max
+  }
+
   function trade(o) {
     const cards = cardsOf(o), hidden = num(o.hidden);
     if (hidden === null) return null;
     const up = cards.reduce((a, b) => a + b, 0);
     const ev = eventValues(o.text);
     const fv = up + ev.per * hidden;
+    const U = hidden === 0 ? 0 : hidden === 1 ? 4 : hidden === 2 ? 5 : '6–7';
+    const n = cards.length + hidden;
+    const info = `${n} cards · FV ${Math.round(fv * 10) / 10} · U ${U}${ev.note ? ' · ' + ev.note : ''}`;
     const role = String(o.role || '').toLowerCase();
+
     if (role === 'maker') {
-      // Spread of 2 centred on FV (FV whole: FV−1 / FV+1; FV ending .5: round the bid down and the ask up by 1)
-      const bid = Number.isInteger(fv) ? fv - 1 : Math.floor(fv) - 1, ask = Number.isInteger(fv) ? fv + 1 : Math.ceil(fv) + 1;
-      return { input: `You are market maker · ${cards.length + hidden} cards · FV ${up} + ${ev.per * hidden} = ${fv}${ev.note ? ' · ' + ev.note : ''}`, kind: 'game', answer: `${bid} at ${ask}` };
+      const spread = hidden === 0 ? 1 : hidden === 1 ? 4 : 6;
+      const bid = hidden === 0 ? fv : Math.floor(fv - spread / 2 + 1e-9);
+      return { input: `You are market maker · ${info} · spread ${spread}`, kind: 'game', answer: `${bid} at ${bid + spread}` };
     }
+
     const bid = num(o.bid), ask = num(o.ask);
-    if (bid === null && ask === null) return null;                           // taker but no quote read: don't guess
+    if (bid === null && ask === null) return null;                               // taker but no quote read: don't guess
     const budget = num(o.budget) ?? 500;
-    const worst = up + ev.worst * hidden;
-    const size = edge => edge >= 4 ? 10 : 5;
-    const fvTxt = `${cards.length + hidden} cards · FV ${fv}${ev.note ? ' (' + ev.note + ')' : ''}`;
-    if (ask !== null && ask <= fv - 2) {
-      let u = size(fv - ask);
-      if (u * ask > budget) u = Math.max(0, Math.floor(budget / ask));          // buy risk check
-      return u ? { input: `${fvTxt} · ask ${ask} (edge ${fv - ask})`, kind: 'game', answer: `Buy ${u}` }
-               : { input: `${fvTxt} · ask ${ask} · not enough budget`, kind: 'game', answer: 'Skip' };
+    const lowest = up + ev.lo * hidden, highest = up + ev.hi * hidden;
+    const buyEdge = ask !== null ? fv - ask : -Infinity, sellEdge = bid !== null ? bid - fv : -Infinity;
+    const side = buyEdge >= sellEdge ? 'Buy' : 'Sell';
+    const edge = Math.max(buyEdge, sellEdge);
+    if (!(edge > 0)) return { input: `${info} · bid ${bid ?? '–'} / ask ${ask ?? '–'} · no edge`, kind: 'game', answer: 'Skip' };
+    const price = side === 'Buy' ? ask : bid;
+    const lossPerUnit = side === 'Buy' ? price - lowest : highest - price;        // worst case per unit
+    const e = Math.round(edge * 10) / 10;
+    if (lossPerUnit <= 0) {                                                       // can't lose (e.g. 0 hidden): free money
+      return { input: `${info} · ${side.toLowerCase()} at ${price} · edge ${e} · can't lose`, kind: 'game', answer: `${side} max` };
     }
-    if (bid !== null && bid >= fv + 2) {
-      let u = size(bid - fv);
-      const risk = worst - bid;
-      if (risk > 0 && u * risk > budget) u = Math.max(0, Math.floor(budget / risk));   // sell risk check
-      return u ? { input: `${fvTxt} · bid ${bid} (edge ${bid - fv}) · worst case ${worst}`, kind: 'game', answer: `Sell ${u}` }
-               : { input: `${fvTxt} · bid ${bid} · too risky for the budget`, kind: 'game', answer: 'Skip' };
-    }
-    return { input: `${fvTxt} · bid ${bid ?? '–'} / ask ${ask ?? '–'}`, kind: 'game', answer: 'Skip' };
+    let units = hidden === 0 ? Infinity : sizeFor(edge, hidden);
+    if (!units) return { input: `${info} · ${side.toLowerCase()} edge ${e} is under ${SIZE_TABLE[Math.min(3, hidden)].skip}`, kind: 'game', answer: 'Skip' };
+    const cap = Math.floor((budget / 2) / lossPerUnit);                            // worst-case loss ≤ half the budget
+    const capped = units > cap;
+    units = Math.min(units, cap);
+    if (units <= 0) return { input: `${info} · too risky for the budget`, kind: 'game', answer: 'Skip' };
+    return { input: `${info} · ${side.toLowerCase()} at ${price} · edge ${e} · worst case −${lossPerUnit}/unit${capped ? ` · capped at ${cap} (half budget)` : ''}`,
+             kind: 'game', answer: `${side} ${units}` };
   }
 
   // Higher or Lower: exact counts of what's left, stake = (bigger − smaller) / (higher + lower), rounded down
@@ -362,7 +385,8 @@
       fromText(o);
       if (o.kind === 'pnl') return pnl(o);
       const up = (Array.isArray(o.cards) ? o.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
-      if (up.length >= 3 && !(+o.hidden)) {                                  // reveal with no trade shown: just give S
+      const deciding = /trading phase|you can buy|buy.{0,40}sell.{0,40}skip|set your (bid|quote)|enter your (bid|quote)/i.test(String(o.text || ''));
+      if (up.length >= 3 && !(+o.hidden) && !deciding) {                    // reveal with no trade shown: just give S
         const S = up.reduce((a, b) => a + b, 0);
         return { input: `All ${up.length} cards face up: ${up.join(' + ')} (remembered for the P&L)`, kind: 'game', answer: `S = ${S}` };
       }
