@@ -87,7 +87,7 @@
 <body>
 <main>
   <h1>Camera Text Scanner</h1>
-  <p class="sub">Point the camera at a maths question and press the button (earphone play/pause or Ask now). Only then is a picture sent to Gemini; the answer is read aloud.</p>
+  <p class="sub">Point the camera at a question — maths, cards, odds, bet sizing — and press the button (earphone play/pause or Ask now). Only then is a picture sent to Gemini; the answer is read aloud.</p>
 
   <div class="layout">
     <div class="cam">
@@ -120,6 +120,7 @@
         </div>
         <div class="toggles">
           <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
+          <label><input type="checkbox" id="gemThink"> Think harder on non-maths questions (cards, odds, Kelly…) — slower</label>
         </div>
         <p class="hint err" id="gemError" hidden></p>
         <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
@@ -280,6 +281,7 @@
     key: store.get('gemKey') || '',
     speak: store.get('gemSpeak') !== '0',
     noThinkingCfg: store.get('gemNoThinkCfg') === '1',
+    think: store.get('gemThink') !== '0',      // stronger, thinking model for non-calculation questions
     models: JSON.parse(store.get('gemModels') || 'null') || ['gemini-flash-lite-latest', 'gemini-flash-latest'],
     cooldown: {},            // model -> time it can be used again
     sent: {},                // model -> recent request times (to stay under the per-minute limit)
@@ -290,17 +292,28 @@
   const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
   const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission|denied|referer|referrer|not enabled|disabled/i.test(msg);
 
-  const GEM_PROMPT = 'Read the main maths question in this photo (the largest one). Do not explain. ' +
-    'Reply with JSON only: {"expr": the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
-    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation with an unknown keeps its = sign, e.g. 3*x+4=19), ' +
-    '"answer": the final answer only — just the number, no words or units; if the answer is a fraction give only the simplified fraction like 7/6, no decimal}. ' +
-    'If no maths question is visible reply {"expr":"","answer":""}.';
+  // Step 1 (fast model, no thinking): read the question and sort it
+  const FAST_PROMPT = 'Look at this photo and find the main question (the largest one). Do not explain. Reply with JSON only: ' +
+    '{"kind": "calc" if it is a straightforward calculation with a numeric answer (arithmetic, percentages, fractions, decimals, powers, ' +
+    'or an equation with one unknown); "other" for anything else (cards, games such as higher or lower, probability, odds, expected value, ' +
+    'bet sizing e.g. the Kelly criterion, logic, words, multiple choice); "none" if no question is visible, ' +
+    '"expr": only for calc — the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
+    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19), ' +
+    '"question": only for other — the full question written out with every number, card, option and rule needed to answer it, ' +
+    '"answer": the final answer only — just the number or a few words; a fraction as a simplified fraction like 7/6, no decimal}.';
 
-  async function geminiCall(model, b64, signal) {
-    const generationConfig = { temperature: 0, maxOutputTokens: 120 };
+  // Step 2 (stronger model, allowed to think) for anything that isn't a plain calculation
+  const smartPrompt = q => 'Answer the main question in this photo.' + (q ? ` It reads: "${q}".` : '') +
+    ' Work it out carefully (for bet sizing use the Kelly criterion unless told otherwise), then reply with JSON only: ' +
+    '{"answer": the final answer only, as short as possible — a number, a simplified fraction like 7/6, a percentage, ' +
+    'one of the options, or at most a few words such as "Higher" or "Bet 25%". No explanation.}';
+
+  async function geminiCall(model, b64, signal, opts = {}) {
+    const think = !!opts.think;
+    const generationConfig = { temperature: 0, maxOutputTokens: think ? 4096 : 200 };
     if (!gem.simple) generationConfig.responseMimeType = 'application/json';
-    if (!gem.simple && !gem.noThinkingCfg) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no "thinking" = faster
-    const parts = [{ text: GEM_PROMPT }];
+    if (!think && !gem.simple && !gem.noThinkingCfg) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no "thinking" = faster
+    const parts = [{ text: opts.prompt || FAST_PROMPT }];
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
     (gem.sent[model] = gem.sent[model] || []).push(Date.now());
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -312,18 +325,18 @@
     if (!res.ok) {
       const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
       if (res.status === 400 && /thinking/i.test(msg) && !gem.noThinkingCfg) {
-        gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1'); return geminiCall(model, b64, signal);
+        gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1'); return geminiCall(model, b64, signal, opts);
       }
       if (res.status === 400 && !gem.simple && !isKeyError(msg) && !/not found|model/i.test(msg)) {
-        gem.simple = true; return geminiCall(model, b64, signal);
+        gem.simple = true; return geminiCall(model, b64, signal, opts);
       }
       const e = new Error(msg); e.status = res.status;
       const m = msg.match(/retry in ([\d.]+)\s*s/i); e.retryMs = m ? Math.ceil(parseFloat(m[1]) * 1000) : 30000;
       throw e;
     }
-    const text = ((body.candidates || [])[0]?.content?.parts || []).map(p => p.text || '').join('');
+    const text = ((body.candidates || [])[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
     const m = text.match(/\{[\s\S]*\}/);
-    try { return JSON.parse(m ? m[0] : '{}'); } catch (e) { return { expr: '', answer: text.trim() }; }
+    try { return JSON.parse(m ? m[0] : '{}'); } catch (e) { return { answer: text.trim() }; }
   }
 
   // Ask Google which models this key can use: newest Flash-Lite first, then Flash (each has its own free allowance)
@@ -343,9 +356,10 @@
   }
 
   // The first model that isn't cooling down and is under its per-minute budget
-  function pickModel() {
+  function pickModel(smart) {
     const t = Date.now();
-    for (const m of gem.models) {
+    const lite = gem.models.filter(m => /lite/.test(m)), full = gem.models.filter(m => !/lite/.test(m));
+    for (const m of (smart ? [...full, ...lite] : [...lite, ...full])) {
       if ((gem.cooldown[m] || 0) > t) continue;
       const recent = (gem.sent[m] || []).filter(x => t - x < 60000);
       gem.sent[m] = recent;
@@ -363,12 +377,12 @@
   }
 
   // Send the picture, moving to the next model when one is used up or unavailable
-  async function callWithFallback(b64, signal) {
+  async function callWithFallback(b64, signal, opts = {}) {
     for (let attempt = 0; attempt < gem.models.length + 1; attempt++) {
-      const model = pickModel();
+      const model = pickModel(opts.think);
       if (!model) { const e = new Error('All free Gemini allowances used for this minute'); e.status = 429; e.retryMs = nextFreeIn(); throw e; }
       try {
-        const out = await geminiCall(model, b64, signal);
+        const out = await geminiCall(model, b64, signal, opts);
         return { out, model };
       } catch (e) {
         if (e.name === 'AbortError') throw e;
@@ -393,15 +407,30 @@
     setStatus(`Sending question #${n} to Gemini…`, 'busy');
     gemStatus(`sending #${n}…`);
     try {
-      const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
+      const b64 = snapshotJpeg();
+      let { out, model } = await callWithFallback(b64, ctrl.signal);
       if (gem.abort !== ctrl) return;
       showGemError('');
+      const kind = String(out.kind || (out.expr ? 'calc' : '')).toLowerCase();
+      const expr = String(out.expr || '').trim(), question = String(out.question || '').trim();
+      let gAns = String(out.answer || '').trim();
+      if (kind === 'none' || (!expr && !gAns && !question)) {
+        gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return;
+      }
+      // Plain calculations: work the answer out exactly on the device from Gemini's reading
+      let e = kind === 'calc' && window.EquationSolver ? EquationSolver.solveExpr(expr) : null;
+      if (!e) {
+        // Anything else (cards, odds, Kelly, logic…): a stronger model thinks it through
+        if (gem.think) {
+          setStatus(`Question #${n} needs thinking — asking a stronger Gemini model…`, 'busy');
+          gemStatus(`thinking #${n}…`);
+          const r2 = await callWithFallback(b64, ctrl.signal, { think: true, prompt: smartPrompt(question) });
+          if (gem.abort !== ctrl) return;
+          if (r2.out.answer) { gAns = String(r2.out.answer).trim(); model = r2.model; }
+        }
+        e = { input: question || expr || 'Question', kind: 'gemini', answer: gAns.replace(/\s*\(≈.*\)\s*$/, '').replace(/^[a-z]\s*=\s*/i, '') };
+      }
       const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
-      const expr = String(out.expr || '').trim(), gAns = String(out.answer || '').trim();
-      if (!expr && !gAns) { gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return; }
-      // Work the answer out on the device from Gemini's reading (exact); fall back to Gemini's own answer
-      const e = (window.EquationSolver && EquationSolver.solveExpr(expr)) ||
-        { input: expr || 'Question', kind: 'gemini', answer: gAns.replace(/\s*\(.*\)\s*$/, '').replace(/^[a-z]\s*=\s*/i, '') };
       showAnswer(e, secs, model);
       gemStatus(`#${n} answered in ${secs} s`);
       setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
@@ -425,8 +454,9 @@
   function showAnswer(e, secs, model) {
     const body = $('answerBody');
     body.innerHTML = '';
-    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
+    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input.length > 160 ? e.input.slice(0, 157) + '…' : e.input;
     const a = document.createElement('div'); a.className = 'a' + (/^✗|^no /.test(e.answer) ? ' bad' : '');
+    if (e.answer.length > 14) a.style.fontSize = '1.6rem';
     a.textContent = e.answer;
     const t = document.createElement('div'); t.className = 't'; t.textContent = `${secs} s · ${model}`;
     body.append(q, a, t);
@@ -436,7 +466,7 @@
     speak(e.answer);
     const li = document.createElement('li');
     li.innerHTML = `${new Date().toLocaleTimeString()}  `;
-    const b = document.createElement('b'); b.textContent = `${e.input} ${e.answer}`;
+    const b = document.createElement('b'); b.textContent = `${e.input.length > 60 ? e.input.slice(0, 57) + '…' : e.input}  →  ${e.answer}`;
     li.append(b, document.createTextNode(`  (${secs} s)`));
     $('history').prepend(li);
     while ($('history').children.length > 12) $('history').lastChild.remove();
@@ -491,6 +521,8 @@
   // =====================================================================
   $('gemKey').value = gem.key;
   $('gemSpeak').checked = gem.speak;
+  $('gemThink').checked = gem.think;
+  $('gemThink').onchange = () => { gem.think = $('gemThink').checked; store.set('gemThink', gem.think ? '1' : '0'); };
   gemStatus(gem.key ? 'ready' : 'add your key');
 
   startBtn.onclick = () => { if (stream) stopCamera(); else { unlockAudio(); startCamera(); } };
