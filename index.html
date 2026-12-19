@@ -309,7 +309,7 @@
   const PER_MINUTE = 14;     // free tier allows 15 a minute per model; keep one spare
   const gemStatus = t => { $('gemStatus').textContent = t; };
   const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
-  const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission|denied|referer|referrer|not enabled|disabled/i.test(msg);
+  const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission denied|referer|referrer|has not been used|is disabled/i.test(msg);
 
   // One fast request: read the main question, say if it's a plain calculation, and answer it using the rules
   const PROMPT = 'Look at this photo and answer the main question on the screen (the largest one). ' +
@@ -332,14 +332,22 @@
     return { thinkingLevel: 'low' };
   }
 
+  // compat steps down when Google rejects a request's format ("invalid argument"):
+  // 0 = full request, 1 = rules inside the question instead of as instructions (keeps thinking off = fast),
+  // 2 = also no JSON mode, 3 = bare request (prompt + picture only)
+  gem.compat = gem.compat || 0;
   async function geminiCall(model, b64, signal, opts = {}) {
-    const generationConfig = { temperature: 0, maxOutputTokens: gem.level === 'low' ? 2048 : 300 };
-    if (!gem.simple) generationConfig.responseMimeType = 'application/json';
-    const tc = thinkingConfigFor(model, gem.level); if (tc) generationConfig.thinkingConfig = tc;
-    const parts = [{ text: PROMPT }];
+    const c = gem.compat;
+    const rules = gem.rules.trim() ? 'Rules and strategy to follow:\n' + gem.rules + '\n\n' : '';
+    const parts = [{ text: (c >= 1 ? rules : '') + PROMPT }];
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
-    const req = { contents: [{ role: 'user', parts }], generationConfig };
-    if (gem.rules.trim()) req.systemInstruction = { parts: [{ text: 'Rules and strategy to follow:\n' + gem.rules }] };
+    const req = { contents: [{ role: 'user', parts }] };
+    if (c < 3) {
+      req.generationConfig = { temperature: 0, maxOutputTokens: gem.level === 'low' ? 2048 : 400 };
+      if (c < 2) req.generationConfig.responseMimeType = 'application/json';
+      const tc = thinkingConfigFor(model, gem.level); if (tc) req.generationConfig.thinkingConfig = tc;
+    }
+    if (c < 1 && rules) req.systemInstruction = { parts: [{ text: rules }] };
     (gem.sent[model] = gem.sent[model] || []).push(Date.now());
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal,
@@ -351,10 +359,12 @@
       const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
       if (res.status === 400 && /thinking/i.test(msg)) {
         if (gem.level === 'low' && gem.thinkMode !== 'budget') { gem.thinkMode = 'budget'; return geminiCall(model, b64, signal, opts); }
-        if (!gem.noThinkingCfg) { gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1'); return geminiCall(model, b64, signal, opts); }
+        if (!gem.noThinkingCfg) { gem.noThinkingCfg = true; return geminiCall(model, b64, signal, opts); }
       }
-      if (res.status === 400 && !gem.simple && !isKeyError(msg) && !/not found|model/i.test(msg)) {
-        gem.simple = true; return geminiCall(model, b64, signal, opts);
+      // Format rejected (not the key, not the model): step down to a simpler request and try again
+      if (res.status === 400 && gem.compat < 3 && !isKeyError(msg) && !/not found/i.test(msg)) {
+        gem.compat++;
+        return geminiCall(model, b64, signal, opts);
       }
       const e = new Error(msg); e.status = res.status;
       const m = msg.match(/retry in ([\d.]+)\s*s/i); e.retryMs = m ? Math.ceil(parseFloat(m[1]) * 1000) : 30000;
@@ -567,11 +577,11 @@
     try {
       await loadModels();
       const { model } = await callWithFallback(null);
-      gemStatus(`key works ✓ (${model}, ${((now() - t0) / 1000).toFixed(1)} s)`);
+      gemStatus(`key works ✓ (${model}, ${((now() - t0) / 1000).toFixed(1)} s)`); showGemError('');
       if (stream) setStatus('Ready — press the button to ask', 'on');
     } catch (e) {
       if (e.status === 429) gemStatus('key works ✓ (free limit busy for a moment)');
-      else { gemStatus('key problem — see message'); showGemError(e.message); }
+      else { gemStatus(isKeyError(e.message) || e.status === 401 || e.status === 403 ? 'key problem — see message' : 'request problem — see message'); showGemError(e.message); }
     }
   };
   $('gemSpeak').onchange = () => {
