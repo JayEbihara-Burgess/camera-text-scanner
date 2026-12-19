@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Scanner">
 <title>Camera Text Scanner</title>
 <style>
   :root {
@@ -17,18 +21,35 @@
   h1 { font-size: 1.25rem; margin: 4px 0 2px; }
   .sub { color: var(--muted); font-size: .9rem; margin: 0 0 14px; }
 
-  .viewer { position: relative; width: 100%; aspect-ratio: 3 / 4; background: #000;
-    border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
-  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  /* The viewer takes the camera's own shape (--ar) so the whole picture is shown, never cropped */
+  .viewer { --ar: 4 / 3; --maxh: 62vh; position: relative; margin: 0 auto; background: #000;
+    aspect-ratio: var(--ar); width: min(100%, calc(var(--maxh) * (var(--ar))));
+    border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+    touch-action: none; -webkit-user-select: none; user-select: none; }
+  @supports (height: 1svh) { .viewer { --maxh: 62svh; } }
+  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #still { display: none; }
-  .frame { position: absolute; left: 8%; right: 8%; top: 30%; bottom: 30%;
-    border: 2px solid rgba(255,255,255,.85); border-radius: 12px;
-    box-shadow: 0 0 0 9999px rgba(0,0,0,.35); pointer-events: none; }
-  .frame.full { left: 3%; right: 3%; top: 3%; bottom: 3%; }
-  .placeholder { position: absolute; inset: 0; display: grid; place-items: center;
+
+  /* Adjustable scan box: drag inside to move, drag a corner to resize */
+  .frame { position: absolute; display: none; border: 2px solid #fff; border-radius: 10px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,.38); cursor: move; touch-action: none; z-index: 2; }
+  .frame.on { display: block; }
+  .frame .h { position: absolute; width: 44px; height: 44px; touch-action: none; }
+  .frame .h::after { content: ''; position: absolute; left: 4px; top: 4px; width: 18px; height: 18px;
+    background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+  .h.nw { left: -10px; top: -10px; cursor: nwse-resize; }
+  .h.ne { right: -10px; top: -10px; cursor: nesw-resize; }
+  .h.sw { left: -10px; bottom: -10px; cursor: nesw-resize; }
+  .h.se { right: -10px; bottom: -10px; cursor: nwse-resize; }
+  .h.ne::after { left: auto; right: 4px; } .h.sw::after { top: auto; bottom: 4px; }
+  .h.se::after { left: auto; top: auto; right: 4px; bottom: 4px; }
+  .frame.dragging { border-color: var(--accent); }
+  .res { position: absolute; top: 10px; right: 10px; z-index: 3; font-size: .72rem; color: #fff;
+    background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 999px; display: none; pointer-events: none; }
+  .placeholder { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center;
     text-align: center; padding: 24px; color: var(--muted); }
-  .status { position: absolute; left: 12px; bottom: 12px; right: 12px;
-    background: rgba(15,17,21,.8); backdrop-filter: blur(6px); padding: 8px 12px;
+  .status { margin: 8px auto 0; max-width: 100%;
+    background: var(--panel); border: 1px solid var(--line); padding: 8px 12px;
     border-radius: 10px; font-size: .85rem; display: none; }
   .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
   .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
@@ -78,6 +99,20 @@
     padding: 10px 12px; font-family: ui-monospace, Menlo, monospace; font-size: .85rem;
     white-space: pre-wrap; word-break: break-word; cursor: pointer; }
   .history li small { display: block; color: var(--muted); font-family: inherit; margin-bottom: 4px; }
+  /* iPad / tablet / desktop landscape: camera on the left, answers on the right */
+  @media (min-width: 900px) and (orientation: landscape) {
+    main { max-width: 1400px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+    .viewer { --maxh: calc(100vh - 290px); }
+    @supports (height: 1svh) { .viewer { --maxh: calc(100svh - 290px); } }
+    .side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  }
+  /* iPad portrait: a bit more room for the camera */
+  @media (min-width: 700px) and (orientation: portrait) {
+    main { max-width: 900px; }
+    .viewer { --maxh: 55vh; }
+  }
+  @media (min-width: 700px) { h1 { font-size: 1.5rem; } button { padding: 16px 12px; font-size: 1.05rem; } }
   .note { color: var(--muted); font-size: .8rem; margin-top: 18px; line-height: 1.5; }
   .err { color: var(--warn); }
 </style>
@@ -87,16 +122,22 @@
   <h1>Camera Text Scanner</h1>
   <p class="sub">Point your camera at text or a maths problem. It scans automatically every 2 seconds and solves any equation it sees. Everything runs on your device.</p>
 
+  <div class="layout">
+  <div class="cam">
   <div class="viewer" id="viewer">
     <video id="video" playsinline muted autoplay></video>
     <canvas id="still"></canvas>
-    <div class="frame" id="frame"></div>
+    <div class="frame" id="frame">
+      <div class="h nw" data-h="nw"></div><div class="h ne" data-h="ne"></div>
+      <div class="h sw" data-h="sw"></div><div class="h se" data-h="se"></div>
+    </div>
+    <div class="res" id="res"></div>
     <div class="placeholder" id="placeholder">
       <div>Tap <b>Start camera</b> to begin.<br><small>Your browser will ask for permission.</small></div>
     </div>
-    <div class="status" id="status"><span id="statusText">Loading…</span><div class="bar"><i id="progress"></i></div></div>
   </div>
 
+  <div class="status" id="status"><span id="statusText">Loading…</span><div class="bar"><i id="progress"></i></div></div>
   <div class="controls">
     <button id="startBtn" class="primary">Start camera</button>
     <button id="scanBtn" disabled>Scan</button>
@@ -105,6 +146,7 @@
 
   <div class="options">
     <label><input type="checkbox" id="cropToggle" checked> Scan inside box only</label>
+    <button id="resetBox" style="padding:6px 10px">Reset box</button>
     <label>Mode
       <select id="mode">
         <option value="all">Words, numbers &amp; symbols</option>
@@ -114,6 +156,10 @@
     </label>
     <label><button id="flipBtn" disabled style="padding:6px 10px">Flip camera</button></label>
   </div>
+  <p class="sub" style="margin-top:-4px">Drag the box to move it, or drag its corners to resize.</p>
+  </div>
+
+  <div class="side">
 
   <section class="solutions">
     <h2>Equations <small id="eqStatus"></small></h2>
@@ -137,6 +183,9 @@
     <h2>Recent scans</h2>
     <ul id="history"></ul>
   </section>
+
+  </div>
+  </div>
 
   <p class="note">
     Tips: hold steady, fill the box with the text, and use good light. Camera access needs HTTPS
@@ -198,7 +247,9 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        // Phone and iPad sensors are 4:3; asking for 16:9 would crop the top and bottom off
+        video: { facingMode: { ideal: facing }, width: { ideal: 2560 }, height: { ideal: 1920 },
+                 aspectRatio: { ideal: 4 / 3 } }
       });
     } catch (err) {
       $('placeholder').innerHTML = '<div class="err">Camera blocked or unavailable.<br><small>' +
@@ -208,6 +259,9 @@
     }
     video.srcObject = stream;
     await video.play().catch(() => {});
+    await widestZoom();
+    fitViewer();
+    frame.classList.toggle('on', cropToggle.checked);
     $('placeholder').style.display = 'none';
     still.style.display = 'none';
     startBtn.textContent = 'Stop camera';
@@ -229,25 +283,113 @@
     scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = true;
     scanBtn.classList.remove('primary');
     $('placeholder').style.display = 'grid';
+    frame.classList.remove('on');
+    $('res').style.display = 'none';
   }
+
+  // Zoom fully out where the browser allows it, so the widest view is used
+  async function widestZoom() {
+    const track = stream && stream.getVideoTracks()[0];
+    try {
+      const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+      if (caps.zoom) await track.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] });
+    } catch (e) { /* not supported (e.g. Safari) */ }
+  }
+
+  // ---------- viewer sizing: match the camera's real shape ----------
+  const viewer = $('viewer');
+  function fitViewer() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw && vh) {
+      viewer.style.setProperty('--ar', `${vw} / ${vh}`);
+      const res = $('res');
+      res.textContent = `${vw}×${vh}`;
+      res.style.display = 'block';
+    }
+    layoutFrame();
+  }
+
+  // Where the video picture actually sits inside the viewer (in px)
+  function videoRect() {
+    const b = viewer.getBoundingClientRect();
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return { x: 0, y: 0, w: b.width, h: b.height };
+    const scale = Math.min(b.width / vw, b.height / vh);
+    const w = vw * scale, h = vh * scale;
+    return { x: (b.width - w) / 2, y: (b.height - h) / 2, w, h };
+  }
+
+  // ---------- adjustable scan box (stored as fractions of the picture) ----------
+  const DEFAULT_CROP = { x: 0.08, y: 0.3, w: 0.84, h: 0.4 };
+  let crop = loadCrop();
+  function loadCrop() {
+    try {
+      const c = JSON.parse(localStorage.getItem('scanBox'));
+      if (c && [c.x, c.y, c.w, c.h].every(n => typeof n === 'number')) return c;
+    } catch (e) {}
+    return { ...DEFAULT_CROP };
+  }
+  function saveCrop() { try { localStorage.setItem('scanBox', JSON.stringify(crop)); } catch (e) {} }
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  function layoutFrame() {
+    const r = videoRect();
+    frame.style.left = r.x + crop.x * r.w + 'px';
+    frame.style.top = r.y + crop.y * r.h + 'px';
+    frame.style.width = crop.w * r.w + 'px';
+    frame.style.height = crop.h * r.h + 'px';
+  }
+
+  frame.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const handle = (e.target.dataset && e.target.dataset.h) || 'move';
+    const r = videoRect(), start = { ...crop }, px = e.clientX, py = e.clientY, MIN = 0.06;
+    frame.setPointerCapture(e.pointerId);
+    frame.classList.add('dragging');
+    const onMove = ev => {
+      const dx = (ev.clientX - px) / r.w, dy = (ev.clientY - py) / r.h;
+      let { x, y, w, h } = start;
+      if (handle === 'move') {
+        x = clamp(x + dx, 0, 1 - w);
+        y = clamp(y + dy, 0, 1 - h);
+      } else {
+        if (handle.includes('w')) { const nx = clamp(x + dx, 0, x + w - MIN); w += x - nx; x = nx; }
+        if (handle.includes('e')) { w = clamp(w + dx, MIN, 1 - x); }
+        if (handle.includes('n')) { const ny = clamp(y + dy, 0, y + h - MIN); h += y - ny; y = ny; }
+        if (handle.includes('s')) { h = clamp(h + dy, MIN, 1 - y); }
+      }
+      crop = { x, y, w, h };
+      layoutFrame();
+    };
+    const onUp = () => {
+      frame.removeEventListener('pointermove', onMove);
+      frame.removeEventListener('pointerup', onUp);
+      frame.removeEventListener('pointercancel', onUp);
+      frame.classList.remove('dragging');
+      saveCrop();
+      lastLiveText = '';            // re-read the new area on the next auto-scan
+    };
+    frame.addEventListener('pointermove', onMove);
+    frame.addEventListener('pointerup', onUp);
+    frame.addEventListener('pointercancel', onUp);
+  });
+
+  // Keep everything lined up when the iPad / phone rotates or the window changes size
+  video.addEventListener('loadedmetadata', fitViewer);
+  video.addEventListener('resize', fitViewer);          // fires when the camera's size flips on rotation
+  window.addEventListener('resize', () => requestAnimationFrame(layoutFrame));
+  window.addEventListener('orientationchange', () => setTimeout(fitViewer, 300));
+  if (window.ResizeObserver) new ResizeObserver(layoutFrame).observe(viewer);
 
   // ---------- frame capture + preprocessing ----------
   function grabFrame() {
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return null;
 
-    // Work out which part of the video is visible (object-fit: cover)
-    const box = $('viewer').getBoundingClientRect();
-    const scale = Math.max(box.width / vw, box.height / vh);
-    const visW = box.width / scale, visH = box.height / scale;
-    let sx = (vw - visW) / 2, sy = (vh - visH) / 2, sw = visW, sh = visH;
-
+    // The whole camera picture is on screen, so the box maps straight onto it
+    let sx = 0, sy = 0, sw = vw, sh = vh;
     if (cropToggle.checked) {
-      const f = frame.getBoundingClientRect();
-      sx += (f.left - box.left) / scale;
-      sy += (f.top - box.top) / scale;
-      sw = f.width / scale;
-      sh = f.height / scale;
+      sx = crop.x * vw; sy = crop.y * vh; sw = crop.w * vw; sh = crop.h * vh;
     }
 
     // Upscale small crops for better recognition
@@ -406,7 +548,8 @@
   scanBtn.onclick = () => scan();
   liveBtn.onclick = () => setLive(!live);
   flipBtn.onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
-  cropToggle.onchange = () => frame.classList.toggle('full', !cropToggle.checked);
+  cropToggle.onchange = () => { frame.classList.toggle('on', cropToggle.checked && !!stream); lastLiveText = ''; };
+  $('resetBox').onclick = () => { crop = { ...DEFAULT_CROP }; saveCrop(); layoutFrame(); lastLiveText = ''; };
   $('copyBtn').onclick = async () => {
     try { await navigator.clipboard.writeText(output.value); flash($('copyBtn'), 'Copied'); }
     catch { output.select(); document.execCommand('copy'); flash($('copyBtn'), 'Copied'); }

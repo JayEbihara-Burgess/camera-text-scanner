@@ -12,7 +12,9 @@ A single-page web app that opens your phone's camera, transcribes any words, num
 - **Maths mode** limits recognition to maths characters for better accuracy
 - Rear camera by default, with a **Flip camera** button
 - **Scan** button for a one-off read; **Auto-scan** can be switched off
-- **Scan inside box only** to focus on one line or label (turn off to read the whole view)
+- **Full camera view**: the preview takes the camera's own shape (normally 4:3), so you see everything the camera sees, with nothing cropped off
+- **Adjustable scan box**: drag it to move it, drag a corner to resize it; it's remembered next time. **Reset box** puts it back, and unticking **Scan inside box only** reads the whole picture
+- **iPad support**: camera beside the answers in landscape, a larger camera in portrait, and the layout adjusts when you rotate. Works in Safari (iPadOS 14.3+) and can be added to the Home Screen
 - **Numbers only** mode for meter readings, codes, prices and so on
 - Copy / Share the result, plus a list of your last 10 scans
 - Greyscale + contrast boost before recognition for better accuracy
