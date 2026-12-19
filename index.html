@@ -25,6 +25,7 @@
   .viewer { --ar: 4 / 3; --maxh: 62vh; position: relative; margin: 0 auto; background: #000;
     aspect-ratio: var(--ar); width: min(100%, calc(var(--maxh) * (var(--ar))));
     border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+    isolation: isolate; transform: translateZ(0);   /* makes Safari clip the box shading properly */
     touch-action: none; -webkit-user-select: none; user-select: none; }
   @supports (height: 1svh) { .viewer { --maxh: 62svh; } }
   video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -32,7 +33,7 @@
 
   /* Adjustable scan box: drag inside to move, drag a corner to resize */
   .frame { position: absolute; display: none; border: 2px solid #fff; border-radius: 10px;
-    box-shadow: 0 0 0 9999px rgba(0,0,0,.38); cursor: move; touch-action: none; z-index: 2; }
+    box-shadow: 0 0 0 3000px rgba(0,0,0,.38); cursor: move; touch-action: none; z-index: 2; }
   .frame.on { display: block; }
   .frame .h { position: absolute; width: 44px; height: 44px; touch-action: none; }
   .frame .h::after { content: ''; position: absolute; left: 4px; top: 4px; width: 18px; height: 18px;
@@ -245,12 +246,7 @@
     }
     stopCamera();
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        // Phone and iPad sensors are 4:3; asking for 16:9 would crop the top and bottom off
-        video: { facingMode: { ideal: facing }, width: { ideal: 2560 }, height: { ideal: 1920 },
-                 aspectRatio: { ideal: 4 / 3 } }
-      });
+      stream = await openCamera();
     } catch (err) {
       $('placeholder').innerHTML = '<div class="err">Camera blocked or unavailable.<br><small>' +
         (err.name === 'NotAllowedError' ? 'Allow camera access in your browser settings and try again.' : err.message) +
@@ -259,8 +255,8 @@
     }
     video.srcObject = stream;
     await video.play().catch(() => {});
-    await widestZoom();
     fitViewer();
+    watchCamera();
     frame.classList.toggle('on', cropToggle.checked);
     $('placeholder').style.display = 'none';
     still.style.display = 'none';
@@ -287,13 +283,59 @@
     $('res').style.display = 'none';
   }
 
-  // Zoom fully out where the browser allows it, so the widest view is used
-  async function widestZoom() {
+  // Ask for the full 4:3 sensor picture, falling back step by step. Safari sometimes hands back a
+  // tiny 192x144 picture for some requests, which is far too blurry to read, so those are rejected.
+  async function openCamera() {
+    const attempts = [
+      { width: { ideal: 1920 }, height: { ideal: 1440 } },
+      { width: { ideal: 1280 }, height: { ideal: 960 } },
+      { width: { ideal: 1920 }, height: { ideal: 1080 } },
+      { width: { ideal: 1280 }, height: { ideal: 720 } },
+      {}
+    ];
+    let lastErr;
+    for (let i = 0; i < attempts.length; i++) {
+      let s;
+      try {
+        s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, ...attempts[i] } });
+      } catch (err) {
+        if (err.name === 'NotAllowedError') throw err;
+        lastErr = err;
+        continue;
+      }
+      const st = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings() : {};
+      const pixels = (st.width || 0) * (st.height || 0);
+      if (!pixels || pixels >= 640 * 480 || i === attempts.length - 1) return s;
+      s.getTracks().forEach(t => t.stop());       // too small: try the next option
+    }
+    throw lastErr || new Error('No camera available');
+  }
+
+  // ---------- watchdog: restart the camera if the picture freezes or goes black ----------
+  let lastFrameAt = 0, restarting = false;
+  function watchCamera() {
+    lastFrameAt = performance.now();
+    if (video.requestVideoFrameCallback) {
+      const tick = () => { lastFrameAt = performance.now(); if (stream) video.requestVideoFrameCallback(tick); };
+      video.requestVideoFrameCallback(tick);
+    }
     const track = stream && stream.getVideoTracks()[0];
-    try {
-      const caps = track && track.getCapabilities ? track.getCapabilities() : {};
-      if (caps.zoom) await track.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] });
-    } catch (e) { /* not supported (e.g. Safari) */ }
+    if (track) track.addEventListener('ended', () => restartCamera('camera stopped'));
+  }
+  async function checkCamera() {
+    if (!stream || restarting) return;
+    const track = stream.getVideoTracks()[0];
+    if (!track || track.readyState === 'ended') return restartCamera('camera stopped');
+    if (video.paused) await video.play().catch(() => {});
+    if (video.requestVideoFrameCallback && performance.now() - lastFrameAt > 4000) {
+      return restartCamera('picture froze');
+    }
+  }
+  async function restartCamera(reason) {
+    if (restarting || !stream) return;
+    restarting = true;
+    console.warn('Restarting camera:', reason);
+    try { await startCamera(); } finally { restarting = false; }
   }
 
   // ---------- viewer sizing: match the camera's real shape ----------
@@ -534,7 +576,11 @@
       progress.style.width = '0%';
       const loop = async () => {
         if (!live) return;
+        await checkCamera();
+        if (!live) return;
         await scan({ fromLive: true });
+        statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 2 s · last scan ' +
+          new Date().toLocaleTimeString();
         if (live) liveTimer = setTimeout(loop, AUTO_SCAN_MS);
       };
       liveTimer = setTimeout(loop, 300);
@@ -561,7 +607,15 @@
   $('clearBtn').onclick = () => { output.value = ''; conf.textContent = ''; };
   function flash(btn, msg) { const o = btn.textContent; btn.textContent = msg; setTimeout(() => btn.textContent = o, 1200); }
 
-  document.addEventListener('visibilitychange', () => { if (document.hidden) setLive(false); });
+  let wasLive = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { wasLive = live; setLive(false); return; }
+    if (stream) {
+      const t = stream.getVideoTracks()[0];
+      if (!t || t.readyState === 'ended') startCamera();      // iPad stops the camera in the background
+      else { video.play().catch(() => {}); if (wasLive) setLive(true); }
+    }
+  });
 })();
 </script>
 </body>
