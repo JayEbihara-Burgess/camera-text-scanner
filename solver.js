@@ -207,7 +207,7 @@
     }
     if (o.fromShown) return { input: `P&L from the results on screen: ${trades.map(tr => signed(num(tr.shown))).join(' ')}`, kind: 'game', answer: signed(total) };
     if (!trades.some(tr => num(tr.units))) return { input: 'No trade this round', kind: 'game', answer: '0' };
-    return { input: `P&L${settle !== null ? ` (settle ${settle})` : ''} · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
+    return { input: `P&L${settle !== null ? ` (settle ${settle}${o.settleFromCards ? ' = card total' : ''})` : ''} · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
   }
 
   // Fair value = face-up total + hidden cards × average of the cards still in the deck.
@@ -319,11 +319,12 @@
     const botTrades = [];
     const rb = new RegExp('player \\d (bought|sold) ' + N + ' units?(?: at ' + N + ')?', 'gi');
     while ((m = rb.exec(text))) botTrades.push({ by: 'bot', action: /b/i.test(m[1]) ? 'buy' : 'sell', units: toNum(m[2]), price: m[3] ? toNum(m[3]) : null });
-    const isResult = !!settleM || shown.length || /you reported|your report|report your p/i.test(low);
+    const isResult = !!settleM || shown.length || /you reported|your report|report|p&l|p ?& ?l|profit|loss/i.test(low);
     if (isResult && (shown.length || myTrades.length || botTrades.length || /did not trade|no trade/i.test(low))) {
       const q = text.match(new RegExp('quoted ' + N + ' at ' + N, 'i')) || text.match(new RegExp('your quote ' + N + ' ?[-–] ?' + N, 'i'));
       o.kind = 'pnl';
       if (settleM) o.settle = toNum(settleM[1]);
+      settleFromCards(o);
       if (q) { o.bid = toNum(q[1]); o.ask = toNum(q[2]); }
       if (shown.length) { o.trades = shown.map(v => ({ by: 'bot', action: 'buy', units: 1, price: null, shown: v })); o.fromShown = true; }
       else if (myTrades.length) { o.trades = myTrades; o.role = 'taker'; }
@@ -343,6 +344,14 @@
     return o;
   }
 
+  // The market settles at the total of all the cards: use that when every card is face up and no settle value is printed
+  function settleFromCards(o) {
+    if (num(o.settle) !== null) return;
+    const cards = (Array.isArray(o.cards) ? o.cards : Array.isArray(o.faceup) ? o.faceup : []).map(num).filter(v => v !== null);
+    const hidden = num(o.hidden) || 0;
+    if (cards.length >= 2 && hidden === 0) { o.settle = cards.reduce((a, b) => a + b, 0); o.settleFromCards = true; }
+  }
+
   // Work out my role from the player marked "You" and the player labelled "Market Maker", when both were read
   function fixRole(o) {
     const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -355,7 +364,7 @@
       fixRole(o);
       fromText(o);
       const k = String(o && o.kind || '').toLowerCase();
-      if (k === 'pnl') return pnl(o);
+      if (k === 'pnl') { settleFromCards(o); return pnl(o); }
       if (k === 'trade') return trade(o);
       if (k === 'hilo') return hilo(o);
     } catch (e) {}

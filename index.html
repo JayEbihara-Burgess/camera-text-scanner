@@ -155,11 +155,11 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="solver.js?v=1797716623"></script>
+<script src="solver.js?v=1797717002"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const APP_VERSION = '1797716623';
+  const APP_VERSION = '1797717002';
   $('appVersion').textContent = 'v' + APP_VERSION.slice(-6);
   // Always run the newest version: GitHub Pages caches pages for up to 10 minutes, so check version.json directly
   async function checkForUpdate() {
@@ -348,7 +348,8 @@
     '2. Trading Game, reporting profit/loss after the market settles (or a round summary asking for my P&L): ' +
     '{"kind":"pnl","me": the player marked "You" (e.g. "Player 3"),"maker": the player labelled "Market Maker" (e.g. "Player 2"),' +
     '"role":"maker" only if the player marked "You" is the market maker, otherwise "taker",' +
-    '"settle": the value the market SETTLES at ("the market settles at 23", "True value", "actual realization") — NEVER the "Fair value",' +
+    '"settle": the value the market SETTLES at if printed ("the market settles at 23", "True value", "actual realization") — NEVER the "Fair value"; null if not printed,' +
+    '"cards":[value of every card on the table, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of cards still face down,' +
     '"bid": my quoted bid if I was market maker else null,"ask": my quoted ask if I was market maker else null,' +
     '"trades":[every trade in this round, each {"by":"me" if I made the trade myself, "bot" if another player traded against my quote,' +
     '"action":"buy" or "sell" exactly as written for that player,"units":number,"price": the trade price if printed, otherwise null,' +
@@ -506,9 +507,11 @@
     let exact = null;
     if (window.EquationSolver) {
       if (kind === 'calc') exact = EquationSolver.solveExpr(String(out.expr || ''));
-      else if (/^(pnl|trade|hilo)$/.test(kind) || /settles at|netting you|you made|you lost|market maker|trading phase|bid|ask/i.test(String(out.text || '')))
+      else if (/^(pnl|trade|hilo)$/.test(kind) || /settles at|netting you|you made|you lost|market maker|trading phase|bid|ask|you (sold|bought)|player \d (bought|sold)|p&l|profit/i.test(String(out.text || '')))
         exact = EquationSolver.solveGame(out);
     }
+    const looksPnl = kind === 'pnl' || /you (sold|bought)|player \d (bought|sold)|netting you|p&l|profit|loss|report/i.test(String(out.text || ''));
+    if (!exact && looksPnl) return { kind, e: { input: 'Couldn\'t work out the P&L from this picture — check What Gemini read', kind: 'game', answer: 'Press again' }, exact: true };
     return { kind, e: exact || (ans && kind !== 'none' ? { input: 'Gemini', kind: 'gemini', answer: ans } : null), exact: !!exact };
   }
 
