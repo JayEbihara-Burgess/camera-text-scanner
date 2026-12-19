@@ -26,6 +26,8 @@ const cases = [
   ['Taker, settle = card total, buy', '+120', { game: 'trading', cards: [13, 3, 13], hidden: 0, text: 'Your trade: You bought 10 at 17\nWhat is your profit / loss?' }],
   ['Taker, summary wording', '-10', { game: 'trading', text: 'Player 2 quoted 21 at 25. The actual realization was 23 (fair value 18.2).\nYou sold 5 at 21.' }],
   ['No trade', '0', { game: 'trading', text: 'All cards revealed: the market settles at 36.\nMarket 30 at 36 True value 36 Fair value 29.8\nYour trade No trade' }],
+  ['P&L asked before the cards are revealed', '≈ +40', { game: 'trading', cards: [8], hidden: 2,
+    text: 'Round 1 of 4\nPlayer 1 Bot\nMarket Maker\nBid Ask\n28 31\nPlayer 4 You\nYou sold 10 units at 28.\nWhat was your profit or loss this round?' }],
   // ---- Trading Game: decisions ----
   ['Taker, Player 2 is MM, sell', 'Sell 5', { game: 'trading', cards: [12], hidden: 2,
     text: 'Round 2 of 4\nPlayer 1 Bot Score: 474\nPlayer 2 Bot Market Maker Bid Ask 30 36 Score: 502\nPlayer 3 You Score: 450\nPlayer 4 Bot Score: 504\nTrading phase: You can buy, sell, or skip.' }],

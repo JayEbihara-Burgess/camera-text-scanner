@@ -187,6 +187,32 @@
     if (!trades.length) return null;
     const maker = String(o.role || '').toLowerCase() !== 'taker';
     const qBid = num(o.bid), qAsk = num(o.ask);
+    // Settlement not known yet (cards still face down): give P&L as a formula in the settle value, plus its value at fair value
+    if (settle === null && !trades.some(tr => num(tr.shown) !== null)) {
+      let C = 0, K = 0, ok = true;
+      for (const tr of trades) {
+        const units = num(tr.units);
+        const byBot = String(tr.by || '').toLowerCase() !== 'me';
+        const act = String(tr.action || '').toLowerCase().startsWith('b') ? 'buy' : 'sell';
+        let price = num(tr.price);
+        if (price === null && maker && byBot) price = act === 'buy' ? qAsk : qBid;
+        const mine = byBot && maker ? (act === 'buy' ? 'sell' : 'buy') : act;
+        if (units === null || price === null) { ok = false; break; }
+        if (mine === 'buy') { K += units; C -= units * price; } else { K -= units; C += units * price; }
+      }
+      if (ok && K !== 0) {
+        const cards = (Array.isArray(o.cards) ? o.cards : Array.isArray(o.faceup) ? o.faceup : []).map(num).filter(v => v !== null);
+        const hidden = num(o.hidden);
+        const formula = `${C} ${K < 0 ? '−' : '+'} ${Math.abs(K)} × settle`;
+        if (hidden !== null && hidden > 0) {
+          const fv = fairValue(cards, hidden, '');
+          const ev = Math.round((C + K * fv) * 10) / 10;
+          return { input: `Settle not shown yet (${hidden} card${hidden > 1 ? 's' : ''} face down): P&L = ${formula}; at fair value ${Math.round(fv * 10) / 10} → ${signed(ev)}`,
+                   kind: 'game', answer: `≈ ${signed(Math.round(ev))}` };
+        }
+        return { input: `Settle not shown: P&L = ${formula}`, kind: 'game', answer: formula };
+      }
+    }
     let total = 0;
     const steps = [];
     for (const tr of trades) {
