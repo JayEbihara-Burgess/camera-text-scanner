@@ -59,7 +59,7 @@
     <div>
       <div class="viewer" id="viewer">
         <video id="video" playsinline muted autoplay></video>
-        <div class="start" id="start"><div><b>Tap to start</b>Mental maths and Higher or Lower. Press play/pause on your earphones (or Ask) for each question.</div></div>
+        <div class="start" id="start"><div><b>Tap to start</b>Trading Game, Higher or Lower and mental maths. Press play/pause on your earphones (or Ask) for each question.<br><small>Trading Game P&amp;L: press while all 3 cards are face up.</small></div></div>
       </div>
       <div class="status"><span class="dot" id="dot"></span><span id="status">Camera off</span></div>
       <div class="buttons">
@@ -73,6 +73,7 @@
         <h2>Answer <small id="meta"></small></h2>
         <div class="ans" id="ans" style="color:var(--muted);font-size:1.1rem;font-weight:400">Press play/pause or Ask…</div>
         <div class="work" id="work"></div>
+        <div class="work" id="sNote" style="color:var(--accent)"></div>
         <details id="readBox" hidden><summary>What Gemini read</summary><pre id="read"></pre></details>
       </section>
 
@@ -96,10 +97,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797720058"></script>
+<script src="game.js?v=1797721244"></script>
 <script>
 (() => {
-  const VERSION = '1797720058';
+  const VERSION = '1797721244';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -180,15 +181,23 @@
   // ---------- Gemini ----------
   const key = () => store.get('gemKey') || '';
   const PROMPT =
-    'This is a photo of a laptop screen showing a practice question. Read the main question; do not explain. Reply with JSON only:\n' +
-    '{"game": "calc" for a mental maths question, "hilo" for Higher or Lower, "other" for anything else, "none" if no question is visible,\n' +
+    'This is a photo of a laptop screen showing a practice game. Copy what is on the screen; do not solve anything (except "other"). ' +
+    'Never guess a card: only list cards you can clearly see. Reply with JSON only:\n' +
+    '{"game": "trading" for the card Trading Game (players, Market Maker, bid/ask, buy/sell/skip, trades, profit or loss), ' +
+    '"hilo" for Higher or Lower, "calc" for a mental maths question, "other" for anything else, "none" if nothing is visible,\n' +
+    '"text": for trading — every piece of text on the screen copied exactly, in reading order, one line per line (ignore the keyboard and browser tabs), ' +
+    'including player names and labels such as You, Bot, Market Maker, Bid, Ask, Budget, and sentences like "You sold 10 units at 28.", ' +
+    '"Player 2 bought 3 units", "netting you +9", "the market settles at 23"; for other games — the question as written,\n' +
+    '"cards": for trading — [the value of every FACE-UP playing card on the table: 2–10, J=11, Q=12, K=13, A=14 (Ace is always 14)],\n' +
+    '"hidden": for trading — the number of face-down cards (patterned backs or empty dashed boxes),\n' +
+    '"bid", "ask": for trading — the market maker\'s Bid and Ask numbers shown in the player boxes, or null,\n' +
+    '"youAreMaker": for trading — true if the player marked "You" is labelled "Market Maker" or you are asked to set a bid and ask, else false,\n' +
+    '"budget": for trading — the Budget number shown, or null,\n' +
     '"expr": only for calc — the question as a calculator expression using + - * / ^ ( ) and decimals ' +
     '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19),\n' +
-    '"deck": only for hilo — 13 if one of each card, 52 for a full deck,\n' +
-    '"showing": only for hilo — the current card as 1–13 (A=1, J=11, Q=12, K=13),\n' +
-    '"turned": only for hilo — every card already turned before the showing one, as 1–13; use the "Turned so far" row if shown; do not include the showing card,\n' +
-    '"mode": only for hilo — "grow" or "target", "targetStatus": "behind", "on track", "close", "reached" or null,\n' +
-    '"text": the question as written on screen,\n' +
+    '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and every card already turned before it as 1–13 ' +
+    '(A=1, J=11, Q=12, K=13; use the "Turned so far" row if shown; do not include the showing card),\n' +
+    '"mode", "targetStatus": only for hilo — "grow" or "target", and "behind", "on track", "close", "reached" or null,\n' +
     '"answer": only for other — the short final answer}';
 
   let models = JSON.parse(store.get('liteModels') || 'null') || ['gemini-flash-lite-latest'];
@@ -206,7 +215,7 @@
 
   let simple = 0;     // steps down if Google rejects a setting ("invalid argument")
   async function callModel(model, b64, signal) {
-    const generationConfig = { temperature: 0, maxOutputTokens: 400 };
+    const generationConfig = { temperature: 0, maxOutputTokens: 1500 };
     if (simple < 2) generationConfig.responseMimeType = 'application/json';
     if (simple < 1) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no thinking = fast
     const parts = [{ text: PROMPT }];
@@ -243,7 +252,7 @@
   }
 
   // ---------- one press = one photo = one answer ----------
-  let controller = null, count = 0;
+  let controller = null, count = 0, lastS = null;   // lastS: total of the 3 cards from the last photo where all were face up
   async function press() {
     if (!stream || !video.videoWidth) return;
     if (!key()) { setStatus('Add your Gemini key first'); return; }
@@ -258,7 +267,17 @@
       $('err').hidden = true;
       $('readBox').hidden = false;
       $('read').textContent = (out.text || '(no text)') + '\n\n' + JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => k !== 'text')));
-      const r = window.Game.solveScreen(JSON.parse(JSON.stringify(out)));
+      const input = JSON.parse(JSON.stringify(out));
+      const cards = (Array.isArray(out.cards) ? out.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
+      const round = ((String(out.text || '').match(/round\s*(\d+)/i) || [])[1]) || null;
+      if (cards.length === 3 && !+out.hidden) {
+        lastS = { S: cards.reduce((a, b) => a + b, 0), at: Date.now(), round, cards };
+        $('sNote').textContent = `Cards seen: ${cards.join(' + ')} = ${lastS.S}`;
+      } else if (lastS && Date.now() - lastS.at < 120000 && (!round || !lastS.round || round === lastS.round)) {
+        input.rememberedS = lastS.S;
+      }
+      const r = window.Game.solveScreen(input);
+      if (r && input.rememberedS !== undefined && /remembered/.test(r.input)) lastS = null;   // used for this round's P&L
       const secs = ((now() - t0) / 1000).toFixed(1);
       if (!r) { show('No question found', '', secs, model, true); speak('no question'); setStatus('No question found — aim at the screen and press again', 'on'); return; }
       show(r.answer, r.input === 'Gemini' ? '' : r.input, secs, model, r.answer === 'Press again');

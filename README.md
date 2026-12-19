@@ -1,6 +1,6 @@
 # Practice Answers
 
-A small web app for iPad/iPhone (Safari) to check answers in practice games: **mental maths** and **Higher or Lower**.
+A small web app for iPad/iPhone (Safari) to check answers in practice games: the **Trading Game**, **Higher or Lower** and **mental maths**.
 
 **One press = one photo = one answer.** Press play/pause on your earphones (or **Ask**), the camera takes one photo of the screen, Gemini Flash-Lite reads the question, and the answer is worked out on the device and read aloud.
 
@@ -8,6 +8,11 @@ A small web app for iPad/iPhone (Safari) to check answers in practice games: **m
 
 Gemini only *reads* the question. The maths is done in `game.js`:
 
+- **Trading Game** (cards 2–10, J=11, Q=12, K=13, A=14; 3 cards; S = sum of all 3):
+  - FV = face-up total + 8 per face-down card.
+  - Bot is market maker: buy if Ask ≤ FV − 2, sell if Bid ≥ FV + 2, otherwise skip; 5 units for an edge of 2–3, 10 for 4+; risk check against the budget (worst case = face-up + 14 per face-down card), sizing down if needed.
+  - You are market maker: Bid = FV − 1, Ask = FV + 1.
+  - P&L: bought → units × (S − price); sold → units × (price − S); one signed whole number. Press while all 3 cards are face up (they show for about 5 seconds); the app remembers S for that round so a press after they flip back still works. If it never saw all 3 cards it says so — it never guesses.
 - **Mental maths**: exact — arithmetic, percentages (`40% of 580`), fractions (kept as fractions, e.g. `7/6`), decimals, one-unknown equations.
 - **Higher or Lower**: exact count of cards left above and below the showing card (13-card or full deck, using the "Turned so far" row); stake = (bigger − smaller) ÷ (higher + lower), rounded down; target mode: ×1.5 when behind, "to target" when close, stand aside once reached.
 

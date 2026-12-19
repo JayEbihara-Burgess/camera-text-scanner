@@ -1,6 +1,6 @@
 /*
  * game.js — works out the answer on the device from what Gemini read off the screen.
- * Mental maths and Higher or Lower.
+ * Trading Game (the user's rules), Higher or Lower, and mental maths.
  * Works in the browser (window.math from math.js) and in Node (require('mathjs')) for testing.
  *   arithmetic:   712/8   40%*580   (1/2)+(2/3)   18.3*25.5
  *   checking:     2+3=6   (says whether it's right)
@@ -179,6 +179,79 @@
   const num = x => (x === null || x === undefined || x === '' || isNaN(+x)) ? null : +x;
   const signed = n => (n > 0 ? '+' : '') + (Math.round(n * 100) / 100);
 
+  // ===================================================================
+  //  Trading Game — the user's rules
+  //  Cards: 2–10, J=11, Q=12, K=13, A=14. 3 cards from a 52-card deck. Settlement S = sum of all 3.
+  // ===================================================================
+  const cardsOf = o => (Array.isArray(o.cards) ? o.cards : Array.isArray(o.faceup) ? o.faceup : []).map(num).filter(v => v !== null && v >= 2 && v <= 14);
+
+  // P&L. Bought: units × (S − price). Sold: units × (price − S). As market maker each bot trade is the opposite side.
+  function pnl(o) {
+    const trades = Array.isArray(o.trades) ? o.trades : [];
+    const shown = trades.map(tr => num(tr.shown));
+    if (shown.length && shown.every(v => v !== null)) {
+      return { input: `P&L from the results on screen: ${shown.map(signed).join(' ')}`, kind: 'game', answer: signed(shown.reduce((a, b) => a + b, 0)) };
+    }
+    if (!trades.some(tr => num(tr.units))) return { input: 'No trade this round', kind: 'game', answer: '0' };
+    // S: printed settle value, else the 3 face-up cards, else a total remembered from a photo taken while they were face up
+    let S = num(o.settle), how = 'settles at';
+    const cards = cardsOf(o), hidden = num(o.hidden) || 0;
+    if (S === null && cards.length === 3 && hidden === 0) { S = cards.reduce((a, b) => a + b, 0); how = cards.join(' + '); }
+    if (S === null && num(o.rememberedS) !== null) { S = num(o.rememberedS); how = `remembered from the reveal`; }
+    if (S === null) return { input: 'All 3 cards must be face up to work out S — press while they show', kind: 'game', answer: "Didn't see all 3 cards" };
+    const maker = String(o.role || '').toLowerCase() === 'maker';
+    const qBid = num(o.bid), qAsk = num(o.ask);
+    let total = 0;
+    const steps = [];
+    for (const tr of trades) {
+      const units = num(tr.units);
+      const byBot = String(tr.by || '').toLowerCase() !== 'me';
+      const act = String(tr.action || '').toLowerCase().startsWith('b') ? 'buy' : 'sell';
+      let price = num(tr.price);
+      if (price === null && maker && byBot) price = act === 'buy' ? qAsk : qBid;   // bots trade at my quote
+      const mine = byBot && maker ? (act === 'buy' ? 'sell' : 'buy') : act;
+      if (units === null || price === null) return { input: 'Couldn\'t read a trade price', kind: 'game', answer: 'Press again' };
+      const v = mine === 'buy' ? units * (S - price) : units * (price - S);
+      total += v;
+      steps.push(`${mine === 'buy' ? 'bought' : 'sold'} ${units}@${price}: ${signed(v)}`);
+    }
+    return { input: `S = ${S} (${how}) · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
+  }
+
+  // Before settlement. FV = face-up total + 8 per face-down card.
+  function trade(o) {
+    const cards = cardsOf(o), hidden = num(o.hidden);
+    if (hidden === null) return null;
+    const up = cards.reduce((a, b) => a + b, 0);
+    const fv = up + 8 * hidden;
+    const role = String(o.role || '').toLowerCase();
+    if (role === 'maker') {
+      // Spread of 2 centred on FV (FV whole: FV−1 / FV+1; FV ending .5: round the bid down and the ask up by 1)
+      const bid = Number.isInteger(fv) ? fv - 1 : Math.floor(fv) - 1, ask = Number.isInteger(fv) ? fv + 1 : Math.ceil(fv) + 1;
+      return { input: `You are market maker · FV ${up} + ${8 * hidden} = ${fv}`, kind: 'game', answer: `${bid} at ${ask}` };
+    }
+    const bid = num(o.bid), ask = num(o.ask);
+    if (bid === null && ask === null) return null;                           // taker but no quote read: don't guess
+    const budget = num(o.budget) ?? 500;
+    const worst = up + 14 * hidden;
+    const size = edge => edge >= 4 ? 10 : 5;
+    const fvTxt = `FV ${fv}`;
+    if (ask !== null && ask <= fv - 2) {
+      let u = size(fv - ask);
+      if (u * ask > budget) u = Math.max(0, Math.floor(budget / ask));          // buy risk check
+      return u ? { input: `${fvTxt} · ask ${ask} (edge ${fv - ask})`, kind: 'game', answer: `Buy ${u}` }
+               : { input: `${fvTxt} · ask ${ask} · not enough budget`, kind: 'game', answer: 'Skip' };
+    }
+    if (bid !== null && bid >= fv + 2) {
+      let u = size(bid - fv);
+      const risk = worst - bid;
+      if (risk > 0 && u * risk > budget) u = Math.max(0, Math.floor(budget / risk));   // sell risk check
+      return u ? { input: `${fvTxt} · bid ${bid} (edge ${bid - fv}) · worst case ${worst}`, kind: 'game', answer: `Sell ${u}` }
+               : { input: `${fvTxt} · bid ${bid} · too risky for the budget`, kind: 'game', answer: 'Skip' };
+    }
+    return { input: `${fvTxt} · bid ${bid ?? '–'} / ask ${ask ?? '–'}`, kind: 'game', answer: 'Skip' };
+  }
+
   // Higher or Lower: exact counts of what's left, stake = (bigger − smaller) / (higher + lower), rounded down
   function hilo(o) {
     let s = num(o.showing);
@@ -204,20 +277,106 @@
     return { input: info, kind: 'game', answer: `${dir} ${Math.floor(f * 100 + 1e-9)}%` };
   }
 
+  // ===================================================================
+  //  Read the Trading Game straight from the screen's text (transcribed word for word by Gemini).
+  //  Fixed patterns are more reliable than asking a model to interpret the screen.
+  // ===================================================================
+  const N = '([+\\-−]?\\d+(?:\\.\\d+)?)';
+  const toNum = x => +String(x).replace('−', '-');
+  function fromText(o) {
+    const text = String(o.text || '').replace(/\s+/g, ' ');
+    if (!text) return o;
+    const low = text.toLowerCase();
+
+    // Who am I and who is the market maker? Split the text into "Player N …" blocks.
+    const blocks = {};
+    const re = /player\s*(\d)/gi; let m, idx = [];
+    while ((m = re.exec(text))) idx.push({ p: m[1], at: m.index });
+    idx.forEach((x, k) => { blocks[x.p] = (blocks[x.p] || '') + ' ' + text.slice(x.at, k + 1 < idx.length ? idx[k + 1].at : text.length); });
+    let me = null, maker = null;
+    for (const [pl, bt] of Object.entries(blocks)) {
+      if (/\byou\b(?!r)/i.test(bt.replace(/you (can|were|bought|sold|did|reported|quoted)/gi, ''))) me = me || pl;
+      if (/market\s*maker/i.test(bt)) maker = maker || pl;
+    }
+    const youMaker = typeof o.youAreMaker === 'boolean' ? o.youAreMaker : (String(o.youAreMaker).toLowerCase() === 'true' ? true : String(o.youAreMaker).toLowerCase() === 'false' ? false : null);
+    if (/you were the market maker|you are the market maker|enter your (bid|quote)|set your (bid|quote)|your quote/i.test(text)) o.role = 'maker';
+    else if (/trading phase|you can buy|buy.{0,40}sell.{0,40}skip|order amount/i.test(text)) o.role = 'taker';
+    else if (me && maker) o.role = me === maker ? 'maker' : 'taker';
+    else if (youMaker !== null) o.role = youMaker ? 'maker' : 'taker';
+    else o.role = 'taker';
+    delete o.me; delete o.maker;
+
+    // After settlement: P&L
+    const settleM = text.match(new RegExp('settles at ' + N, 'i')) || text.match(new RegExp('(?:actual realization was|true value) ' + N, 'i'));
+    const shown = [];
+    const rs = new RegExp('(netting you|you made|you lost)\\s*' + N, 'gi');
+    while ((m = rs.exec(text))) { let v = toNum(m[2]); if (/lost/i.test(m[1]) && v > 0) v = -v; shown.push(v); }
+    const myTrades = [];
+    const rm = new RegExp('you (bought|sold) ' + N + '(?: units?)? at ' + N, 'gi');
+    while ((m = rm.exec(text))) myTrades.push({ by: 'me', action: /b/i.test(m[1]) ? 'buy' : 'sell', units: toNum(m[2]), price: toNum(m[3]) });
+    const botTrades = [];
+    const rb = new RegExp('player \\d (bought|sold) ' + N + ' units?(?: at ' + N + ')?', 'gi');
+    while ((m = rb.exec(text))) botTrades.push({ by: 'bot', action: /b/i.test(m[1]) ? 'buy' : 'sell', units: toNum(m[2]), price: m[3] ? toNum(m[3]) : null });
+    // All 3 cards face up = the reveal: nothing left to trade, so any trade on screen means it's P&L time
+    const upCards = (Array.isArray(o.cards) ? o.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
+    const allUp = upCards.length === 3 && !(+o.hidden);
+    const isResult = !!settleM || shown.length || allUp || /you reported|your report|report|p&l|p ?& ?l|profit|loss/i.test(low);
+    if (isResult && (shown.length || myTrades.length || botTrades.length || /did not trade|no trade/i.test(low))) {
+      const q = text.match(new RegExp('quoted ' + N + ' at ' + N, 'i')) || text.match(new RegExp('your quote ' + N + ' ?[-–] ?' + N, 'i'));
+      o.kind = 'pnl';
+      if (settleM) o.settle = toNum(settleM[1]);
+      if (q) { o.bid = toNum(q[1]); o.ask = toNum(q[2]); }
+      if (shown.length) { o.trades = shown.map(v => ({ by: 'bot', action: 'buy', units: 1, price: null, shown: v })); o.fromShown = true; }
+      else if (myTrades.length) { o.trades = myTrades; o.role = 'taker'; }
+      else if (botTrades.length) { o.trades = botTrades; o.role = 'maker'; }
+      else o.trades = [{ by: 'me', action: 'buy', units: 0, price: 0, shown: 0 }];    // no trade: P&L 0
+      return o;
+    }
+
+    // Before settlement: a decision. Bid/ask shown by the market maker.
+    const ba = text.match(new RegExp('bid\\s*(?:ask\\s*)?' + N + '\\s*(?:ask\\s*)?' + N, 'i'));
+    if (/trading phase|market maker|bid|ask/i.test(low) && (o.kind === 'trade' || o.kind === 'pnl' || o.kind === 'other' || o.kind === 'none' || !o.kind)) {
+      o.kind = 'trade';
+      if (o.role !== 'maker') {
+        if (ba) { o.bid = toNum(ba[1]); o.ask = toNum(ba[2]); }
+        else { o.bid = num(o.bid); o.ask = num(o.ask); }
+      }
+    }
+    return o;
+  }
+
   function solveGame(o) {
-    try { if (String(o && o.kind || '').toLowerCase() === 'hilo') return hilo(o); } catch (e) {}
+    try {
+      const k = String(o && o.kind || '').toLowerCase();
+      if (k === 'hilo') return hilo(o);
+      fromText(o);
+      if (o.kind === 'pnl') return pnl(o);
+      const up = (Array.isArray(o.cards) ? o.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
+      if (up.length === 3 && !(+o.hidden)) {                                 // reveal with no trade shown: just give S
+        const S = up.reduce((a, b) => a + b, 0);
+        return { input: `All 3 cards face up: ${up.join(' + ')} (remembered for the P&L)`, kind: 'game', answer: `S = ${S}` };
+      }
+      if (o.kind === 'trade') return trade(o);
+    } catch (e) {}
     return null;
   }
 
   // One entry point: Gemini's reading of the screen in, the answer out
+  const TRADING = /settles at|netting you|you made|you lost|market maker|trading phase|\bbid\b|\bask\b|you (sold|bought)|player \d (bought|sold)|profit|loss/i;
   function solveScreen(out) {
     out = out || {};
     const g = String(out.game || out.kind || '').toLowerCase();
-    if (g === 'none') return null;
+    const text = String(out.text || '');
+    if (g === 'none' && !text.trim()) return null;
     if (g === 'calc' && out.expr) { const r = solveExpr(String(out.expr)); if (r) return r; }
     if (g === 'hilo') { const r = solveGame(Object.assign({}, out, { kind: 'hilo' })); if (r) return r; }
+    if (g === 'trading' || TRADING.test(text)) {
+      const o = { kind: 'trade', text, cards: out.cards, hidden: out.hidden, bid: out.bid, ask: out.ask, budget: out.budget,
+                  youAreMaker: out.youAreMaker, rememberedS: out.rememberedS };
+      return solveGame(o) || { input: 'Couldn\'t work this out from the photo — see What Gemini read', kind: 'game', answer: 'Press again' };
+    }
     if (out.expr) { const r = solveExpr(String(out.expr)); if (r) return r; }
-    if (out.answer) return { input: 'Gemini', kind: 'gemini', answer: plain(String(out.answer)) };
+    if (out.answer && g !== 'none') return { input: 'Gemini', kind: 'gemini', answer: plain(String(out.answer)) };
     return null;
   }
 

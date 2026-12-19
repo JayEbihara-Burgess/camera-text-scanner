@@ -4,6 +4,30 @@ globalThis.math = require('mathjs');
 const { solveScreen } = require('./game.js');
 
 const cases = [
+  // ---- Trading Game: P&L (S = sum of the 3 cards) ----
+  ['Sold, 3 cards face up', '+110', { game: 'trading', cards: [4, 14, 10], hidden: 0, text: 'You sold 10 units at 39.\nWhat was your profit or loss this round?' }],
+  ['Bought, 3 cards face up', '+120', { game: 'trading', cards: [13, 3, 13], hidden: 0, text: 'You bought 10 units at 17.\nWhat was your profit or loss this round?' }],
+  ['Sold, loss, 3 cards face up', '-10', { game: 'trading', cards: [3, 8, 13], hidden: 0, text: 'You sold 10 units at 23.\nWhat was your profit or loss this round?' }],
+  ['Cards flipped back, S remembered (27)', '+10', { game: 'trading', cards: [8], hidden: 2, rememberedS: 27, text: 'You sold 10 units at 28.\nWhat was your profit or loss this round?' }],
+  ['Cards flipped back, nothing remembered', "Didn't see all 3 cards", { game: 'trading', cards: [8], hidden: 2, text: 'You sold 10 units at 28.\nWhat was your profit or loss this round?' }],
+  ['Settle printed', '+40', { game: 'trading', text: 'All cards revealed: the market settles at 28.\nYou sold 10 at 32' }],
+  ['Maker, results printed', '+7', { game: 'trading', text: 'You were the market maker and quoted 18 at 19.\nPlayer 1 bought 2 units, netting you +8.\nPlayer 2 bought 2 units, netting you +8.\nPlayer 3 sold 3 units, netting you -9.' }],
+  ['Maker, unpriced bot trades, 3 cards up', '+24', { game: 'trading', cards: [4, 9, 14], hidden: 0, text: 'You are the market maker. Your quote 29 - 30\nPlayer 2 bought 3 units\nPlayer 4 bought 5 units\nWhat was your profit or loss this round?' }],
+  ['Reveal right after a trade, no question yet', '+25', { game: 'trading', cards: [9, 9, 9], hidden: 0, text: 'Round 2 of 4\nPlayer 1 Bot Market Maker Bid Ask 18 22\nPlayer 4 You\nYou bought 5 units at 22.' }],
+  ['Reveal, no trade shown → S', 'S = 27', { game: 'trading', cards: [9, 9, 9], hidden: 0, text: 'Round 2 of 4\nPlayer 1 Bot Market Maker Bid Ask 18 22\nPlayer 4 You' }],
+  ['No trade', '0', { game: 'trading', text: 'All cards revealed: the market settles at 36.\nYour trade No trade' }],
+  // ---- Trading Game: decisions (FV = face-up + 8 per face-down) ----
+  ['Bot MM 30/36, Q up, 2 down → FV 28', 'Sell 5', { game: 'trading', cards: [12], hidden: 2, budget: 500, text: 'Player 2 Bot Market Maker Bid Ask 30 36\nPlayer 3 You\nTrading phase: You can buy, sell, or skip.' }],
+  ['Bot MM 30/36, A up → FV 30', 'Skip', { game: 'trading', cards: [14], hidden: 2, text: 'Player 4 Bot Market Maker Bid Ask 30 36\nPlayer 3 You\nTrading phase: You can buy, sell, or skip.' }],
+  ['Bot MM 15/17, K up → FV 29', 'Buy 10', { game: 'trading', cards: [13], hidden: 2, budget: 500, text: 'Player 1 Bot Market Maker Bid Ask 15 17\nPlayer 3 You\nTrading phase: You can buy, sell, or skip.' }],
+  ['Bot MM 33/38, 6 up → FV 22', 'Sell 10', { game: 'trading', cards: [6], hidden: 2, budget: 500, text: 'Player 3 Bot Market Maker Bid Ask 33 38\nPlayer 4 You\nTrading phase: You can buy, sell, or skip.' }],
+  ['TraderMath 25/27, 2 + K up, 1 down → FV 23', 'Sell 5', { game: 'trading', cards: [2, 13], hidden: 1, bid: 25, ask: 27, youAreMaker: false, budget: 500,
+    text: 'Round 1 Player 1 Bot Player 2 Bot Player 3 You Player 4 Bot Market Maker Bid Ask Score: 500 25 27 Score: 500' }],
+  ['Sell risk check sizes down (budget 100)', 'Sell 8', { game: 'trading', cards: [], hidden: 3, bid: 30, ask: 34, budget: 100, text: 'Player 1 Bot Market Maker Bid Ask 30 34\nPlayer 3 You\nTrading phase: You can buy, sell, or skip.\nBudget: 100' }],
+  ['Buy risk check sizes down (budget 100)', 'Buy 5', { game: 'trading', cards: [14, 14], hidden: 1, bid: 18, ask: 20, budget: 100, text: 'Player 2 Bot Market Maker Bid Ask 18 20\nPlayer 3 You\nTrading phase: You can buy, sell, or skip.\nBudget: 100' }],
+  ['Taker, quote not read → no guess', 'Press again', { game: 'trading', cards: [2, 13], hidden: 1, text: 'Round 1\nPlayer 3 You\nBuy Sell Skip' }],
+  ['I am MM, 2 up, 2 down → FV 18', '17 at 19', { game: 'trading', cards: [2], hidden: 2, text: 'Player 3 You Market Maker\nSet your bid and ask.' }],
+  ['I am MM (Gemini field), 2 + K up → FV 23', '22 at 24', { game: 'trading', cards: [2, 13], hidden: 1, youAreMaker: true, text: 'Round 2 Player 3 You Budget: 500' }],
   // ---- Higher or Lower ----
   ['Hi-Lo 9, gone 2 5 J', 'Lower 33%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11] }],
   ['Hi-Lo 7, left A 4 8 Q K', 'Higher 20%', { game: 'hilo', deck: 13, showing: 7, turned: [2, 3, 5, 6, 9, 10, 11] }],
