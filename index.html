@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>Camera Text Scanner</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e8eaf0;
+    --muted: #8b92a3; --accent: #4f8cff; --ok: #3ecf8e; --warn: #f5a524;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 1.25rem; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: .9rem; margin: 0 0 14px; }
+
+  .viewer { position: relative; width: 100%; aspect-ratio: 3 / 4; background: #000;
+    border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #still { display: none; }
+  .frame { position: absolute; left: 8%; right: 8%; top: 30%; bottom: 30%;
+    border: 2px solid rgba(255,255,255,.85); border-radius: 12px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,.35); pointer-events: none; }
+  .frame.full { left: 3%; right: 3%; top: 3%; bottom: 3%; }
+  .placeholder { position: absolute; inset: 0; display: grid; place-items: center;
+    text-align: center; padding: 24px; color: var(--muted); }
+  .status { position: absolute; left: 12px; bottom: 12px; right: 12px;
+    background: rgba(15,17,21,.8); backdrop-filter: blur(6px); padding: 8px 12px;
+    border-radius: 10px; font-size: .85rem; display: none; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 14px 0 10px; }
+  button { font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--panel);
+    color: var(--text); padding: 14px 10px; border-radius: 12px; cursor: pointer; }
+  button:active { transform: scale(.98); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.on { background: var(--ok); border-color: var(--ok); color: #06240f; }
+
+  .options { display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+    font-size: .9rem; color: var(--muted); margin-bottom: 14px; }
+  .options label { display: flex; align-items: center; gap: 6px; }
+  select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; }
+
+  .result { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .result-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .result-head h2 { font-size: 1rem; margin: 0; }
+  .conf { font-size: .8rem; color: var(--muted); }
+  textarea { width: 100%; min-height: 140px; resize: vertical; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+    font: 1rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .row { display: flex; gap: 10px; margin-top: 10px; }
+  .row button { flex: 1; padding: 10px; }
+
+  .history { margin-top: 16px; }
+  .history h2 { font-size: 1rem; margin: 0 0 8px; }
+  .history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .history li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; font-family: ui-monospace, Menlo, monospace; font-size: .85rem;
+    white-space: pre-wrap; word-break: break-word; cursor: pointer; }
+  .history li small { display: block; color: var(--muted); font-family: inherit; margin-bottom: 4px; }
+  .note { color: var(--muted); font-size: .8rem; margin-top: 18px; line-height: 1.5; }
+  .err { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Camera Text Scanner</h1>
+  <p class="sub">Point your camera at words, numbers or symbols and tap <b>Scan</b>. Everything runs on your device.</p>
+
+  <div class="viewer" id="viewer">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="still"></canvas>
+    <div class="frame" id="frame"></div>
+    <div class="placeholder" id="placeholder">
+      <div>Tap <b>Start camera</b> to begin.<br><small>Your browser will ask for permission.</small></div>
+    </div>
+    <div class="status" id="status"><span id="statusText">Loading…</span><div class="bar"><i id="progress"></i></div></div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn" class="primary">Start camera</button>
+    <button id="scanBtn" disabled>Scan</button>
+    <button id="liveBtn" disabled>Live: off</button>
+  </div>
+
+  <div class="options">
+    <label><input type="checkbox" id="cropToggle" checked> Scan inside box only</label>
+    <label>Mode
+      <select id="mode">
+        <option value="all">Words, numbers &amp; symbols</option>
+        <option value="digits">Numbers only</option>
+      </select>
+    </label>
+    <label><button id="flipBtn" disabled style="padding:6px 10px">Flip camera</button></label>
+  </div>
+
+  <section class="result">
+    <div class="result-head">
+      <h2>Transcribed text</h2>
+      <span class="conf" id="conf"></span>
+    </div>
+    <textarea id="output" placeholder="Scanned text will appear here…"></textarea>
+    <div class="row">
+      <button id="copyBtn">Copy</button>
+      <button id="shareBtn">Share</button>
+      <button id="clearBtn">Clear</button>
+    </div>
+  </section>
+
+  <section class="history" id="historySection" hidden>
+    <h2>Recent scans</h2>
+    <ul id="history"></ul>
+  </section>
+
+  <p class="note">
+    Tips: hold steady, fill the box with the text, and use good light. Camera access needs HTTPS
+    (or localhost). Text recognition uses <a href="https://tesseract.projectnaptha.com/" style="color:var(--accent)">Tesseract.js</a>;
+    images never leave your phone.
+  </p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video'), still = $('still'), frame = $('frame');
+  const startBtn = $('startBtn'), scanBtn = $('scanBtn'), liveBtn = $('liveBtn'), flipBtn = $('flipBtn');
+  const output = $('output'), conf = $('conf'), statusEl = $('status'), statusText = $('statusText'), progress = $('progress');
+  const cropToggle = $('cropToggle'), modeSel = $('mode');
+
+  let stream = null, facing = 'environment', worker = null, workerReady = null;
+  let busy = false, live = false, liveTimer = null, lastLiveText = '';
+  const history = [];
+
+  // ---------- status ----------
+  function showStatus(text, pct) {
+    statusEl.style.display = 'block';
+    statusText.textContent = text;
+    progress.style.width = pct == null ? '0%' : Math.round(pct * 100) + '%';
+  }
+  function hideStatus() { statusEl.style.display = 'none'; }
+
+  // ---------- OCR worker ----------
+  function getWorker() {
+    if (workerReady) return workerReady;
+    workerReady = (async () => {
+      showStatus('Loading text recognition…', 0);
+      worker = await Tesseract.createWorker('eng', 1, {
+        logger: m => {
+          if (m.status === 'recognizing text') showStatus('Reading text…', m.progress);
+          else if (m.progress != null && !live) showStatus(cap(m.status) + '…', m.progress);
+        }
+      });
+      await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.AUTO, preserve_interword_spaces: '1' });
+      hideStatus();
+      return worker;
+    })().catch(err => { workerReady = null; throw err; });
+    return workerReady;
+  }
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+
+  // ---------- camera ----------
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      output.value = 'This browser cannot access the camera. Open the page over HTTPS in Safari or Chrome.';
+      return;
+    }
+    stopCamera();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      });
+    } catch (err) {
+      $('placeholder').innerHTML = '<div class="err">Camera blocked or unavailable.<br><small>' +
+        (err.name === 'NotAllowedError' ? 'Allow camera access in your browser settings and try again.' : err.message) +
+        '</small></div>';
+      return;
+    }
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    $('placeholder').style.display = 'none';
+    still.style.display = 'none';
+    startBtn.textContent = 'Stop camera';
+    startBtn.classList.remove('primary');
+    scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = false;
+    scanBtn.classList.add('primary');
+    getWorker().catch(e => showStatus('Could not load OCR: ' + e.message));
+  }
+
+  function stopCamera() {
+    setLive(false);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    video.srcObject = null;
+    startBtn.textContent = 'Start camera';
+    startBtn.classList.add('primary');
+    scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = true;
+    scanBtn.classList.remove('primary');
+    $('placeholder').style.display = 'grid';
+  }
+
+  // ---------- frame capture + preprocessing ----------
+  function grabFrame() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return null;
+
+    // Work out which part of the video is visible (object-fit: cover)
+    const box = $('viewer').getBoundingClientRect();
+    const scale = Math.max(box.width / vw, box.height / vh);
+    const visW = box.width / scale, visH = box.height / scale;
+    let sx = (vw - visW) / 2, sy = (vh - visH) / 2, sw = visW, sh = visH;
+
+    if (cropToggle.checked) {
+      const f = frame.getBoundingClientRect();
+      sx += (f.left - box.left) / scale;
+      sy += (f.top - box.top) / scale;
+      sw = f.width / scale;
+      sh = f.height / scale;
+    }
+
+    // Upscale small crops for better recognition
+    const target = Math.min(2000, Math.max(1000, sw));
+    const k = target / sw;
+    const c = document.createElement('canvas');
+    c.width = Math.round(sw * k);
+    c.height = Math.round(sh * k);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+
+    // Greyscale + contrast stretch
+    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+    let min = 255, max = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      d[i] = g;
+      if (g < min) min = g;
+      if (g > max) max = g;
+    }
+    const range = Math.max(1, max - min);
+    for (let i = 0; i < d.length; i += 4) {
+      const v = ((d[i] - min) / range) * 255;
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+
+  // ---------- scan ----------
+  async function scan({ fromLive = false } = {}) {
+    if (busy || !stream) return;
+    const canvas = grabFrame();
+    if (!canvas) return;
+    busy = true;
+    if (!fromLive) { scanBtn.disabled = true; showStatus('Reading text…', 0); }
+    try {
+      const w = await getWorker();
+      await w.setParameters({
+        tessedit_char_whitelist: modeSel.value === 'digits' ? '0123456789.,-+/:%£$€' : ''
+      });
+      const { data } = await w.recognize(canvas);
+      const text = cleanText(data.text);
+      if (fromLive) {
+        if (text && data.confidence > 55 && text !== lastLiveText) {
+          lastLiveText = text;
+          setResult(text, data.confidence);
+        }
+      } else {
+        setResult(text, data.confidence);
+        if (!text) conf.textContent = 'No text found — try moving closer or adding light';
+      }
+    } catch (err) {
+      showStatus('Error: ' + err.message);
+    } finally {
+      busy = false;
+      if (!fromLive) { scanBtn.disabled = false; hideStatus(); }
+    }
+  }
+
+  function cleanText(t) {
+    return (t || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function setResult(text, confidence) {
+    output.value = text;
+    conf.textContent = text ? `Confidence ${Math.round(confidence)}%` : '';
+    if (text) {
+      if (navigator.vibrate) navigator.vibrate(30);
+      history.unshift({ text, time: new Date() });
+      if (history.length > 10) history.pop();
+      renderHistory();
+    }
+  }
+
+  function renderHistory() {
+    const ul = $('history');
+    ul.innerHTML = '';
+    history.forEach(h => {
+      const li = document.createElement('li');
+      const s = document.createElement('small');
+      s.textContent = h.time.toLocaleTimeString();
+      li.append(s, document.createTextNode(h.text));
+      li.onclick = () => { output.value = h.text; };
+      ul.append(li);
+    });
+    $('historySection').hidden = history.length === 0;
+  }
+
+  // ---------- live mode ----------
+  function setLive(on) {
+    live = on;
+    liveBtn.textContent = 'Live: ' + (on ? 'on' : 'off');
+    liveBtn.classList.toggle('on', on);
+    clearInterval(liveTimer);
+    if (on) {
+      lastLiveText = '';
+      showStatus('Live scanning… hold text inside the box');
+      liveTimer = setInterval(() => scan({ fromLive: true }), 1500);
+    } else if (!busy) {
+      hideStatus();
+    }
+  }
+
+  // ---------- events ----------
+  startBtn.onclick = () => stream ? stopCamera() : startCamera();
+  scanBtn.onclick = () => scan();
+  liveBtn.onclick = () => setLive(!live);
+  flipBtn.onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+  cropToggle.onchange = () => frame.classList.toggle('full', !cropToggle.checked);
+  $('copyBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(output.value); flash($('copyBtn'), 'Copied'); }
+    catch { output.select(); document.execCommand('copy'); flash($('copyBtn'), 'Copied'); }
+  };
+  $('shareBtn').onclick = async () => {
+    if (navigator.share && output.value) { try { await navigator.share({ text: output.value }); } catch {} }
+    else flash($('shareBtn'), output.value ? 'Not supported' : 'Nothing yet');
+  };
+  $('clearBtn').onclick = () => { output.value = ''; conf.textContent = ''; };
+  function flash(btn, msg) { const o = btn.textContent; btn.textContent = msg; setTimeout(() => btn.textContent = o, 1200); }
+
+  document.addEventListener('visibilitychange', () => { if (document.hidden) setLive(false); });
+})();
+</script>
+</body>
+</html>
