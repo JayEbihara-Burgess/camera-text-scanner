@@ -179,30 +179,33 @@
   const signed = n => (n > 0 ? '+' : '') + (Math.round(n * 100) / 100);
 
   // Trading Game P&L. Long profits when it settles above my price.
-  // As market maker, every bot trade is taken on the opposite side.
+  // As market maker, every bot trade is taken on the opposite side: a bot buying hits my ask, a bot selling hits my bid.
   function pnl(o) {
     const settle = num(o.settle);
     const trades = Array.isArray(o.trades) ? o.trades : [];
-    if (settle === null || !trades.length) return null;
-    // If the screen prints each trade's result ("you made 12" / "you lost 10"), those are the most reliable numbers
-    const shown = trades.map(tr => num(tr.shown));
-    if (shown.length && shown.every(v => v !== null)) {
-      const tot = shown.reduce((a, b) => a + b, 0);
-      return { input: `P&L from the results shown: ${shown.map(signed).join(' ')}`, kind: 'game', answer: signed(tot) };
-    }
+    if (!trades.length) return null;
+    const maker = String(o.role || '').toLowerCase() !== 'taker';
+    const qBid = num(o.bid), qAsk = num(o.ask);
     let total = 0;
     const steps = [];
     for (const tr of trades) {
-      const units = num(tr.units), price = num(tr.price);
-      if (units === null || price === null) return null;
-      let action = String(tr.action || '').toLowerCase().startsWith('b') ? 'buy' : 'sell';
+      const units = num(tr.units), shown = num(tr.shown);
       const byBot = String(tr.by || '').toLowerCase() !== 'me';
-      if (byBot && String(o.role || '').toLowerCase() !== 'taker') action = action === 'buy' ? 'sell' : 'buy';   // flip
-      const pl = action === 'buy' ? (settle - price) * units : (price - settle) * units;
-      total += pl;
-      steps.push(`${action === 'buy' ? 'bought' : 'sold'} ${units}@${price}: ${signed(pl)}`);
+      const botAction = String(tr.action || '').toLowerCase().startsWith('b') ? 'buy' : 'sell';
+      let price = num(tr.price);
+      if (price === null && maker && byBot) price = botAction === 'buy' ? qAsk : qBid;   // price not printed: it's my quote
+      let mine = botAction;
+      if (byBot && maker) mine = botAction === 'buy' ? 'sell' : 'buy';                    // flip each bot trade
+      let calc = null;
+      if (settle !== null && units !== null && price !== null) calc = mine === 'buy' ? (settle - price) * units : (price - settle) * units;
+      // A result printed on screen ("netting you -10") beats my own working, unless it's a 0 that my working contradicts
+      let v = calc;
+      if (shown !== null && (calc === null || shown !== 0 || calc === 0)) v = shown;
+      if (v === null) return null;
+      total += v;
+      steps.push(`${mine === 'buy' ? 'bought' : 'sold'} ${units ?? '?'}${price !== null ? '@' + price : ''}: ${signed(v)}`);
     }
-    return { input: `P&L (settle ${settle}) · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
+    return { input: `P&L${settle !== null ? ` (settle ${settle})` : ''} · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
   }
 
   // Fair value = face-up total + hidden cards × average of the cards still in the deck.
