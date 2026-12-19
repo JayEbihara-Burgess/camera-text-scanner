@@ -132,7 +132,7 @@
           <label>Thinking <select id="gemLevel"><option value="off">Off (fastest)</option><option value="low">Low</option></select></label>
           <span id="modelUsed"></span>
         </div>
-        <p class="hint">Everything uses the fast Flash-Lite model with your rules. Calculations are worked out exactly on the iPad.</p>
+        <p class="hint">Flash-Lite reads the screen; calculations, P&amp;L, Trading Game decisions and Higher or Lower are then worked out exactly on the iPad using your rules.</p>
         <p class="hint err" id="gemError" hidden></p>
         <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
           Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
@@ -319,16 +319,25 @@
   const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
   const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission denied|referer|referrer|has not been used|is disabled/i.test(msg);
 
-  // One fast request: read the main question, say if it's a plain calculation, and answer it using the rules
-  const PROMPT = 'Look at this photo and answer the main question on the screen (the largest one). ' +
-    'Follow the rules and strategy in your instructions exactly where they apply. Do not explain. Reply with JSON only: ' +
-    '{"kind": "calc" if it is a straightforward calculation with a numeric answer (arithmetic, percentages, fractions, decimals, powers, ' +
-    'or an equation with one unknown); "other" for anything else (cards, Higher or Lower, the Trading Game, odds, bet sizing, logic); ' +
-    '"none" if no question is visible, ' +
-    '"expr": only for calc — the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
-    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19), ' +
-    '"answer": the final answer only, as short as possible — e.g. "Lower 33%", "Stand aside", "Buy 5", "Sell 10", "Skip", "24 at 25", ' +
-    'a number, or a simplified fraction like 7/6}.';
+  // One fast request: Gemini only READS the screen into numbers; the iPad does the maths and applies the rules exactly
+  const PROMPT = 'Look at this photo of a quiz or game screen and read the main question into JSON. Do not explain and do not solve ' +
+    'anything except for "other". Reply with JSON only, using exactly one of these shapes:\n' +
+    '1. A calculation (arithmetic, percentages, fractions, decimals, powers, an equation with one unknown): ' +
+    '{"kind":"calc","expr": a plain calculator expression using + - * / ^ ( ) and decimals — fractions as (a/b), ÷ as /, × as *, ' +
+    'percentages like 40%*580 for "40% of 580", an equation keeps its = sign e.g. 3*x+4=19}\n' +
+    '2. Trading Game, reporting profit/loss after the market settles: {"kind":"pnl","role":"maker" if I am the market maker else "taker",' +
+    '"settle": the settlement value,"trades":[every trade listed, each {"by":"me" or "bot","action":"buy" or "sell" (as written for that player),' +
+    '"units":number,"price":number}]}\n' +
+    '3. Trading Game, before settlement (I must quote, or decide to buy/sell): {"kind":"trade","role":"maker" or "taker",' +
+    '"faceup":[value of each face-up card, 2–10, J=11, Q=12, K=13, A=14],"hidden": number of face-down/unrevealed cards,' +
+    '"event":"high10" if only cards 10 or higher remain, "low7" if only 7 or lower, otherwise "none",' +
+    '"bid": the bid shown or null,"ask": the ask shown or null,"minSpread": the minimum spread allowed or null}\n' +
+    '4. Higher or Lower: {"kind":"hilo","deck":13 or 52 (13 = one of each card),"showing": the current card as 1–13 (A=1, J=11, Q=12, K=13),' +
+    '"turned":[every card already turned before the showing one, as 1–13; use the "Turned so far" row if shown; do not include the showing card],' +
+    '"mode":"grow" or "target","targetStatus":"behind","on track","close","reached" or null}\n' +
+    '5. Anything else: {"kind":"other","answer": the final answer only, as short as possible, following the rules in your instructions}\n' +
+    '6. No question visible: {"kind":"none"}\n' +
+    'Always also add "answer": your own short final answer (as a backup).';
 
   const ver = n => (String(n).match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
   const isLite = m => /lite/.test(m);
@@ -351,7 +360,7 @@
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
     const req = { contents: [{ role: 'user', parts }] };
     if (c < 3) {
-      req.generationConfig = { temperature: 0, maxOutputTokens: gem.level === 'low' ? 2048 : 400 };
+      req.generationConfig = { temperature: 0, maxOutputTokens: gem.level === 'low' ? 2048 : 700 };
       if (c < 2) req.generationConfig.responseMimeType = 'application/json';
       const tc = thinkingConfigFor(model, gem.level); if (tc) req.generationConfig.thinkingConfig = tc;
     }
@@ -466,9 +475,15 @@
       if (kind === 'none' || (!ans && !out.expr)) {
         gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return;
       }
-      // Calculations: exact answer worked out on the device from Gemini's reading; otherwise Gemini's answer
-      const calc = kind === 'calc' && window.EquationSolver ? EquationSolver.solveExpr(String(out.expr || '')) : null;
-      const e = calc || { input: 'Game / reasoning', kind: 'gemini', answer: ans };
+      // Worked out exactly on the device from what Gemini read: calculations, P&L, trading decisions, Higher or Lower.
+      // Gemini's own answer is used only for anything else, or if something it read is missing.
+      let exact = null;
+      if (window.EquationSolver) {
+        if (kind === 'calc') exact = EquationSolver.solveExpr(String(out.expr || ''));
+        else if (/^(pnl|trade|hilo)$/.test(kind)) exact = EquationSolver.solveGame(out);
+      }
+      if (!exact && !ans) { gemStatus(`#${n}: couldn't read it`); setStatus('Couldn\'t read the question — point the camera at it and press again', 'on'); speakText('try again'); return; }
+      const e = exact || { input: 'Gemini', kind: 'gemini', answer: ans };
       const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
       showAnswer(e, secs, model);
       $('modelUsed').textContent = model;
@@ -506,7 +521,7 @@
     speak(e.answer);
     const li = document.createElement('li');
     li.innerHTML = `${new Date().toLocaleTimeString()}  `;
-    const b = document.createElement('b'); b.textContent = e.kind === 'gemini' ? e.answer : `${e.input}  →  ${e.answer}`;
+    const b = document.createElement('b'); b.textContent = e.kind === 'gemini' ? e.answer : `${e.input.length > 70 ? e.input.slice(0, 67) + '…' : e.input}  →  ${e.answer}`;
     li.append(b, document.createTextNode(`  (${secs} s)`));
     $('history').prepend(li);
     while ($('history').children.length > 12) $('history').lastChild.remove();

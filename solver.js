@@ -170,7 +170,98 @@
     }
   }
 
-  const api = { solveExpr, fmt };
+  // ===================================================================
+  //  Card games, worked out exactly from what Gemini reads off the screen
+  // ===================================================================
+  const RANK = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+  const rankName = r => RANK[r] || String(r);
+  const num = x => (x === null || x === undefined || x === '' || isNaN(+x)) ? null : +x;
+  const signed = n => (n > 0 ? '+' : '') + (Math.round(n * 100) / 100);
+
+  // Trading Game P&L. Long profits when it settles above my price.
+  // As market maker, every bot trade is taken on the opposite side.
+  function pnl(o) {
+    const settle = num(o.settle);
+    const trades = Array.isArray(o.trades) ? o.trades : [];
+    if (settle === null || !trades.length) return null;
+    let total = 0;
+    const steps = [];
+    for (const tr of trades) {
+      const units = num(tr.units), price = num(tr.price);
+      if (units === null || price === null) return null;
+      let action = String(tr.action || '').toLowerCase().startsWith('b') ? 'buy' : 'sell';
+      const byBot = String(tr.by || '').toLowerCase() !== 'me';
+      if (byBot && String(o.role || '').toLowerCase() !== 'taker') action = action === 'buy' ? 'sell' : 'buy';   // flip
+      const pl = action === 'buy' ? (settle - price) * units : (price - settle) * units;
+      total += pl;
+      steps.push(`${action === 'buy' ? 'bought' : 'sold'} ${units}@${price}: ${signed(pl)}`);
+    }
+    return { input: `P&L (settle ${settle}) · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
+  }
+
+  // Trading Game decisions: fair value = face-up total + 8 per hidden card (12 / 4.5 after market events)
+  function trade(o) {
+    const faceup = (Array.isArray(o.faceup) ? o.faceup : []).map(num).filter(v => v !== null);
+    const hidden = num(o.hidden);
+    if (hidden === null) return null;
+    const ev = String(o.event || '').toLowerCase();
+    const per = /high|10/.test(ev) ? 12 : /low|7/.test(ev) ? 4.5 : 8;
+    const fv = faceup.reduce((a, b) => a + b, 0) + per * hidden;
+    const role = String(o.role || '').toLowerCase();
+    const bid = num(o.bid), ask = num(o.ask);
+    const fvTxt = `fair value ${Math.round(fv * 10) / 10}`;
+    if (role === 'maker' || (bid === null && ask === null)) {
+      const spread = num(o.minSpread) || 1;
+      const b = Math.floor(fv - spread / 2 + 1e-9);
+      return { input: `Market maker · ${fvTxt} · min spread ${spread}`, kind: 'game', answer: `${b} at ${b + spread}` };
+    }
+    const buyEdge = ask !== null ? fv - ask : -Infinity;
+    const sellEdge = bid !== null ? bid - fv : -Infinity;
+    if (buyEdge >= 2) return { input: `Taker · ${fvTxt} · ask ${ask}`, kind: 'game', answer: `Buy ${buyEdge >= 4 ? 10 : 5}` };
+    if (sellEdge >= 2) {
+      let size = sellEdge >= 4 ? 10 : 5;
+      if (hidden >= 3) size = Math.min(size, 5);              // keep shorts small when lots of cards are hidden
+      return { input: `Taker · ${fvTxt} · bid ${bid}`, kind: 'game', answer: `Sell ${size}` };
+    }
+    return { input: `Taker · ${fvTxt} · bid ${bid ?? '–'} / ask ${ask ?? '–'}`, kind: 'game', answer: 'Skip' };
+  }
+
+  // Higher or Lower: exact counts of what's left, stake = (bigger − smaller) / (higher + lower), rounded down
+  function hilo(o) {
+    let s = num(o.showing);
+    if (s === 14) s = 1;
+    if (s === null || s < 1 || s > 13) return null;
+    const deck = num(o.deck) === 52 ? 52 : 13;
+    const turned = (Array.isArray(o.turned) ? o.turned : []).map(num).filter(v => v !== null).map(v => v === 14 ? 1 : v);
+    const left = {};
+    for (let r = 1; r <= 13; r++) left[r] = deck === 52 ? 4 : 1;
+    turned.forEach(r => { if (left[r] > 0) left[r]--; });
+    if (deck === 13 && left[s] === 0) { /* showing card was listed as turned too */ } else left[s]--;
+    let W = 0, L = 0;
+    for (let r = 1; r <= 13; r++) { if (r > s) W += left[r]; if (r < s) L += left[r]; }
+    const info = `${rankName(s)} showing · higher ${W} · lower ${L}`;
+    const status = String(o.targetStatus || '').toLowerCase();
+    const target = String(o.mode || '').toLowerCase() === 'target';
+    if (W === L || W + L === 0) return { input: info, kind: 'game', answer: 'Stand aside' };
+    const dir = W > L ? 'Higher' : 'Lower';
+    if (target && status === 'reached') return { input: info + ' · target reached', kind: 'game', answer: 'Stand aside' };
+    if (target && status === 'close') return { input: info + ' · close to target', kind: 'game', answer: `${dir}, to target` };
+    let f = Math.abs(W - L) / (W + L);
+    if (target && status === 'behind') f = Math.min(1, f * 1.5);
+    return { input: info, kind: 'game', answer: `${dir} ${Math.floor(f * 100 + 1e-9)}%` };
+  }
+
+  function solveGame(o) {
+    try {
+      const k = String(o && o.kind || '').toLowerCase();
+      if (k === 'pnl') return pnl(o);
+      if (k === 'trade') return trade(o);
+      if (k === 'hilo') return hilo(o);
+    } catch (e) {}
+    return null;
+  }
+
+  const api = { solveExpr, solveGame, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EquationSolver = api;
 })(typeof window !== 'undefined' ? window : globalThis);
