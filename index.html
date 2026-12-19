@@ -59,7 +59,7 @@
     <div>
       <div class="viewer" id="viewer">
         <video id="video" playsinline muted autoplay></video>
-        <div class="start" id="start"><div><b>Tap to start</b>Trading Game, Higher or Lower and mental maths. Press play/pause on your earphones (or Ask) for each question.<br><small>Trading Game P&amp;L: press while all 3 cards are face up.</small></div></div>
+        <div class="start" id="start"><div><b>Tap to start</b>Trading Game, Higher or Lower and mental maths. Press play/pause on your earphones (or Ask) for each question.<br><small>Trading Game P&amp;L: press while all the cards are face up.</small></div></div>
       </div>
       <div class="status"><span class="dot" id="dot"></span><span id="status">Camera off</span></div>
       <div class="buttons">
@@ -97,10 +97,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797722014"></script>
+<script src="game.js?v=1797723117"></script>
 <script>
 (() => {
-  const VERSION = '1797722014';
+  const VERSION = '1797723117';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -186,9 +186,9 @@
     '{"game": "trading" for the card Trading Game (players, Market Maker, bid/ask, buy/sell/skip, trades, profit or loss), ' +
     '"hilo" for Higher or Lower, "calc" for a mental maths question, "other" for anything else, "none" if nothing is visible,\n' +
     '"text": for trading — every piece of text on the screen copied exactly, in reading order, one line per line (ignore the keyboard and browser tabs), ' +
-    'including player names and labels such as You, Bot, Market Maker, Bid, Ask, Budget, and sentences like "You sold 10 units at 28.", ' +
+    'including player names and labels such as You, Bot, Market Maker, Bid, Ask, Budget, any "Event:" line (e.g. "Event: Only cards worth 7 or less this round"), and sentences like "You sold 10 units at 28.", ' +
     '"Player 2 bought 3 units", "netting you +9", "the market settles at 23"; for other games — the question as written,\n' +
-    '"slots": for trading — exactly 3 entries, one per card position from left to right: the rank shown ("2"–"10", "J", "Q", "K", "A") if that card is ' +
+    '"slots": for trading — one entry per card position from left to right, however many cards are dealt (often 3 or 5): the rank shown ("2"–"10", "J", "Q", "K", "A") if that card is ' +
     'face up, or "hidden" if it is face down (a patterned back or an empty dashed box). Picture cards (a person: J, Q, K) and Aces are FACE-UP cards, not backs,\n' +
     '"cards": for trading — [the value of every FACE-UP playing card: 2–10, J=11, Q=12, K=13, A=14 (Ace is always 14)],\n' +
     '"hidden": for trading — the number of face-down cards,\n' +
@@ -279,7 +279,7 @@
       if (window.Game.fromSlots) window.Game.fromSlots(input);           // the 3 card positions are the most reliable reading
       const cards = (Array.isArray(input.cards) ? input.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
       const round = ((String(out.text || '').match(/round\s*(\d+)/i) || [])[1]) || null;
-      if (cards.length === 3 && !+input.hidden) {
+      if (cards.length >= 3 && !+input.hidden) {
         lastS = { S: cards.reduce((a, b) => a + b, 0), at: Date.now(), round, cards };
         $('sNote').textContent = `Cards seen: ${cards.join(' + ')} = ${lastS.S}`;
       } else if (lastS && Date.now() - lastS.at < 120000 && (!round || !lastS.round || round === lastS.round)) {

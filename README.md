@@ -8,11 +8,11 @@ A small web app for iPad/iPhone (Safari) to check answers in practice games: the
 
 Gemini only *reads* the question. The maths is done in `game.js`:
 
-- **Trading Game** (cards 2–10, J=11, Q=12, K=13, A=14; 3 cards; S = sum of all 3):
-  - FV = face-up total + 8 per face-down card.
+- **Trading Game** (cards 2–10, J=11, Q=12, K=13, A=14; 3, 5 or more cards; S = sum of all of them):
+  - FV = face-up total + 8 per face-down card (market events: "only 7 or less" → 4.5 each, "only 10 or higher" → 12 each; black/red/even/odd stay 8).
   - Bot is market maker: buy if Ask ≤ FV − 2, sell if Bid ≥ FV + 2, otherwise skip; 5 units for an edge of 2–3, 10 for 4+; risk check against the budget (worst case = face-up + 14 per face-down card), sizing down if needed.
   - You are market maker: Bid = FV − 1, Ask = FV + 1.
-  - P&L: bought → units × (S − price); sold → units × (price − S); one signed whole number. Press while all 3 cards are face up (they show for about 5 seconds); the app remembers S for that round so a press after they flip back still works. If it never saw all 3 cards it says so — it never guesses.
+  - P&L: bought → units × (S − price); sold → units × (price − S); one signed whole number. Press while all the cards are face up (they show for about 5 seconds); the app remembers S for that round so a press after they flip back still works. If it never saw all the cards it says so — it never guesses.
 - **Mental maths**: exact — arithmetic, percentages (`40% of 580`), fractions (kept as fractions, e.g. `7/6`), decimals, one-unknown equations.
 - **Higher or Lower**: exact count of cards left above and below the showing card (13-card or full deck, using the "Turned so far" row); stake = (bigger − smaller) ÷ (higher + lower), rounded down; target mode: ×1.5 when behind, "to target" when close, stand aside once reached.
 

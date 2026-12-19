@@ -181,7 +181,7 @@
 
   // ===================================================================
   //  Trading Game — the user's rules
-  //  Cards: 2–10, J=11, Q=12, K=13, A=14. 3 cards from a 52-card deck. Settlement S = sum of all 3.
+  //  Cards: 2–10, J=11, Q=12, K=13, A=14. 3, 5 or more cards from a 52-card deck. Settlement S = sum of all of them.
   // ===================================================================
   const cardsOf = o => (Array.isArray(o.cards) ? o.cards : Array.isArray(o.faceup) ? o.faceup : []).map(num).filter(v => v !== null && v >= 2 && v <= 14);
 
@@ -196,9 +196,9 @@
     // S: printed settle value, else the 3 face-up cards, else a total remembered from a photo taken while they were face up
     let S = num(o.settle), how = 'settles at';
     const cards = cardsOf(o), hidden = num(o.hidden) || 0;
-    if (S === null && cards.length === 3 && hidden === 0) { S = cards.reduce((a, b) => a + b, 0); how = cards.join(' + '); }
+    if (S === null && cards.length >= 3 && hidden === 0) { S = cards.reduce((a, b) => a + b, 0); how = cards.join(' + '); }
     if (S === null && num(o.rememberedS) !== null) { S = num(o.rememberedS); how = `remembered from the reveal`; }
-    if (S === null) return { input: 'All 3 cards must be face up to work out S — press while they show', kind: 'game', answer: "Didn't see all 3 cards" };
+    if (S === null) return { input: 'Every card must be face up to work out S — press while they show', kind: 'game', answer: "Didn't see all the cards" };
     const maker = String(o.role || '').toLowerCase() === 'maker';
     const qBid = num(o.bid), qAsk = num(o.ask);
     let total = 0;
@@ -218,24 +218,34 @@
     return { input: `S = ${S} (${how}) · ${steps.join(' · ')}`, kind: 'game', answer: signed(total) };
   }
 
-  // Before settlement. FV = face-up total + 8 per face-down card.
+  // Market events change what a face-down card is worth: only 7 or less → 4.5 (worst 7); only 10 or higher → 12;
+  // black / red / even / odd ("uneven") → still 8
+  function eventValues(text) {
+    const t = String(text || '').toLowerCase();
+    if (/(worth|value[sd]?|cards?)\s*(of\s*)?7\s*(or|and)\s*(less|lower|below|under)|7 or lower|≤\s*7|below 8/.test(t)) return { per: 4.5, worst: 7, note: 'event: 7 or less → 4.5 each' };
+    if (/10\s*(or|and)\s*(more|higher|above|over)|≥\s*10|above 9|ten or higher/.test(t)) return { per: 12, worst: 14, note: 'event: 10 or higher → 12 each' };
+    return { per: 8, worst: 14, note: '' };
+  }
+
+  // Before settlement. FV = face-up total + 8 per face-down card (adjusted for market events), any number of cards.
   function trade(o) {
     const cards = cardsOf(o), hidden = num(o.hidden);
     if (hidden === null) return null;
     const up = cards.reduce((a, b) => a + b, 0);
-    const fv = up + 8 * hidden;
+    const ev = eventValues(o.text);
+    const fv = up + ev.per * hidden;
     const role = String(o.role || '').toLowerCase();
     if (role === 'maker') {
       // Spread of 2 centred on FV (FV whole: FV−1 / FV+1; FV ending .5: round the bid down and the ask up by 1)
       const bid = Number.isInteger(fv) ? fv - 1 : Math.floor(fv) - 1, ask = Number.isInteger(fv) ? fv + 1 : Math.ceil(fv) + 1;
-      return { input: `You are market maker · FV ${up} + ${8 * hidden} = ${fv}`, kind: 'game', answer: `${bid} at ${ask}` };
+      return { input: `You are market maker · ${cards.length + hidden} cards · FV ${up} + ${ev.per * hidden} = ${fv}${ev.note ? ' · ' + ev.note : ''}`, kind: 'game', answer: `${bid} at ${ask}` };
     }
     const bid = num(o.bid), ask = num(o.ask);
     if (bid === null && ask === null) return null;                           // taker but no quote read: don't guess
     const budget = num(o.budget) ?? 500;
-    const worst = up + 14 * hidden;
+    const worst = up + ev.worst * hidden;
     const size = edge => edge >= 4 ? 10 : 5;
-    const fvTxt = `FV ${fv}`;
+    const fvTxt = `${cards.length + hidden} cards · FV ${fv}${ev.note ? ' (' + ev.note + ')' : ''}`;
     if (ask !== null && ask <= fv - 2) {
       let u = size(fv - ask);
       if (u * ask > budget) u = Math.max(0, Math.floor(budget / ask));          // buy risk check
@@ -319,7 +329,7 @@
     while ((m = rb.exec(text))) botTrades.push({ by: 'bot', action: /b/i.test(m[1]) ? 'buy' : 'sell', units: toNum(m[2]), price: m[3] ? toNum(m[3]) : null });
     // All 3 cards face up = the reveal: nothing left to trade, so any trade on screen means it's P&L time
     const upCards = (Array.isArray(o.cards) ? o.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
-    const allUp = upCards.length === 3 && !(+o.hidden);
+    const allUp = upCards.length >= 3 && !(+o.hidden);
     const isResult = !!settleM || shown.length || allUp || /you reported|your report|report|p&l|p ?& ?l|profit|loss/i.test(low);
     if (isResult && (shown.length || myTrades.length || botTrades.length || /did not trade|no trade/i.test(low))) {
       const q = text.match(new RegExp('quoted ' + N + ' at ' + N, 'i')) || text.match(new RegExp('your quote ' + N + ' ?[-–] ?' + N, 'i'));
@@ -352,9 +362,9 @@
       fromText(o);
       if (o.kind === 'pnl') return pnl(o);
       const up = (Array.isArray(o.cards) ? o.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
-      if (up.length === 3 && !(+o.hidden)) {                                 // reveal with no trade shown: just give S
+      if (up.length >= 3 && !(+o.hidden)) {                                  // reveal with no trade shown: just give S
         const S = up.reduce((a, b) => a + b, 0);
-        return { input: `All 3 cards face up: ${up.join(' + ')} (remembered for the P&L)`, kind: 'game', answer: `S = ${S}` };
+        return { input: `All ${up.length} cards face up: ${up.join(' + ')} (remembered for the P&L)`, kind: 'game', answer: `S = ${S}` };
       }
       if (o.kind === 'trade') return trade(o);
     } catch (e) {}
