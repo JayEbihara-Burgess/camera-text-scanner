@@ -130,6 +130,17 @@
     return near.map(r => `${v} = ${fmt(r)}`).join(',  ') + (all.length > 4 ? ',  …' : '');
   }
 
+  // Answer as just the number: "89", "466.65", "7/6", "-3", or "2, 3" for several solutions
+  function plain(answer) {
+    return String(answer)
+      .replace(/\s*\(≈[^)]*\)/g, '')
+      .replace(/\b[a-zA-Z]\s*=\s*/g, '')
+      .replace(/−/g, '-')
+      .replace(/,\s+/g, ', ')
+      .replace(/^no real solutions.*$/i, 'no real solution')
+      .trim();
+  }
+
   /** Work out an expression Gemini has already read cleanly, e.g. "712/8", "40%*580", "3*x+4=19". */
   function solveExpr(raw) {
     let s = String(raw || '').trim();
@@ -145,15 +156,15 @@
       if (s.includes('=')) {
         const [lhs, rhs] = s.split('=').map(x => x.trim());
         const vars = [...new Set(s.replace(FUNC_RE, '').match(/[a-zA-Z]/g) || [])];
-        if (vars.length === 1) return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'equation', answer: solveFor(vars[0], lhs, rhs) };
+        if (vars.length === 1) return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'equation', answer: plain(solveFor(vars[0], lhs, rhs)) };
         if (vars.length === 0) {
           const a = evaluateNum(lhs), b = evaluateNum(rhs);
           const ok = Math.abs(a - b) < 1e-9 * (1 + Math.abs(a));
-          return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'check', answer: ok ? '✓ correct' : `✗ not quite — ${pretty(lhs)} = ${fmt(a)}` };
+          return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'check', answer: plain(fmt(a)) };
         }
         return null;
       }
-      return { input: pretty(s) + ' =', kind: 'arithmetic', answer: fmt(evaluateNum(s)) };
+      return { input: pretty(s) + ' =', kind: 'arithmetic', answer: plain(fmt(evaluateNum(s))) };
     } catch (e) {
       return null;
     }

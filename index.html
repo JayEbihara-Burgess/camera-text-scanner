@@ -87,7 +87,7 @@
 <body>
 <main>
   <h1>Camera Text Scanner</h1>
-  <p class="sub">Point the camera at a maths question. Gemini reads each new question by itself and the answer is worked out and read aloud.</p>
+  <p class="sub">Point the camera at a maths question and press the button (earphone play/pause or Ask now). Only then is a picture sent to Gemini; the answer is read aloud.</p>
 
   <div class="layout">
     <div class="cam">
@@ -95,7 +95,7 @@
         <video id="video" playsinline muted autoplay></video>
         <div class="res" id="res"></div>
         <div class="placeholder" id="placeholder">
-          <div><b style="font-size:1.3rem">Tap here to start</b><br><small>One tap starts the camera, auto-answer and read-aloud.<br>Your browser will ask for camera permission.</small></div>
+          <div><b style="font-size:1.3rem">Tap here to start</b><br><small>One tap starts the camera and read-aloud.<br>Nothing is sent until you press the button.</small></div>
         </div>
       </div>
       <div class="status"><span class="dot" id="dot"></span><span id="statusText">Camera off</span></div>
@@ -109,7 +109,7 @@
     <div class="side">
       <section class="panel answer" id="answerPanel">
         <h2>Answer <small id="answerMeta"></small></h2>
-        <div id="answerBody"><p class="empty">Waiting for a question…</p></div>
+        <div id="answerBody"><p class="empty">Press the button to ask…</p></div>
       </section>
 
       <section class="panel">
@@ -119,11 +119,10 @@
           <button id="gemSave">Save &amp; test</button>
         </div>
         <div class="toggles">
-          <label><input type="checkbox" id="gemOn"> Answer automatically</label>
           <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
         </div>
         <p class="hint err" id="gemError" hidden></p>
-        <p class="hint">Earphones: pressing play/pause (middle button on wired earphones, or squeezing an AirPods stem) asks Gemini straight away.
+        <p class="hint">A picture is sent only when you press play/pause on your earphones (or squeeze an AirPods stem) or tap Ask now.
           Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
       </section>
 
@@ -190,11 +189,15 @@
     $('placeholder').style.display = 'none';
     startBtn.textContent = 'Stop'; startBtn.classList.remove('primary');
     askBtn.disabled = flipBtn.disabled = false; askBtn.classList.add('primary');
-    if (gem.on) startWatching(); else setStatus('Camera on — auto-answer is off (use Ask now)');
+    clearInterval(watchdog);
+    watchdog = setInterval(checkCamera, 2000);
+    setStatus(gem.key ? 'Ready — press the button to ask' : 'Add your Gemini key to start', gem.key ? 'on' : '');
   }
 
+  let watchdog = null;
   function stopCamera(quiet) {
-    stopWatching();
+    clearInterval(watchdog);
+    if (gem.abort) { gem.abort.abort(); gem.abort = null; gem.busy = false; }
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null; video.srcObject = null;
     startBtn.textContent = 'Start'; startBtn.classList.add('primary');
@@ -238,32 +241,13 @@
   }
 
   // Reused canvases (iPad Safari has a small total canvas memory limit)
-  const thumbCanvas = document.createElement('canvas'), sendCanvas = document.createElement('canvas');
+  const sendCanvas = document.createElement('canvas');
   const ctxOf = c => c.getContext('2d', { willReadFrequently: true });
   function sizeCanvas(c, w, h) {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
     if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; return c;
   }
 
-  // Tiny greyscale copy of the picture, used to notice when a new question appears
-  function thumb() {
-    if (!video.videoWidth) return null;
-    const c = sizeCanvas(thumbCanvas, 64, 48), ctx = ctxOf(c);
-    ctx.drawImage(video, 0, 0, 64, 48);
-    const d = ctx.getImageData(0, 0, 64, 48).data, g = new Uint8Array(64 * 48);
-    let sum = 0;
-    for (let i = 0; i < g.length; i++) { g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; sum += g[i]; }
-    const mean = sum / g.length;
-    for (let i = 0; i < g.length; i++) g[i] = Math.max(0, Math.min(255, g[i] - mean + 128));
-    return g;
-  }
-  // Share of the picture that changed noticeably (a ticking timer is well under 1%)
-  function changed(a, b) {
-    if (!a || !b) return 1;
-    let n = 0;
-    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 28) n++;
-    return n / a.length;
-  }
   // Small, quick-to-upload picture of the whole camera view
   function snapshotJpeg() {
     const vw = video.videoWidth, vh = video.videoHeight, k = Math.min(1, 1024 / vw);
@@ -277,14 +261,12 @@
   // =====================================================================
   const gem = {
     key: store.get('gemKey') || '',
-    on: store.get('gemOn') !== '0',
     speak: store.get('gemSpeak') !== '0',
     noThinkingCfg: store.get('gemNoThinkCfg') === '1',
     models: JSON.parse(store.get('gemModels') || 'null') || ['gemini-flash-lite-latest', 'gemini-flash-latest'],
     cooldown: {},            // model -> time it can be used again
     sent: {},                // model -> recent request times (to stay under the per-minute limit)
-    running: false, timer: null, busy: false, abort: null,
-    prevThumb: null, stableCount: 0, sentThumb: null, sentAt: 0, count: 0, lastExpr: '', waitUntil: 0
+    busy: false, abort: null, sentAt: 0, count: 0, waitUntil: 0
   };
   const PER_MINUTE = 14;     // free tier allows 15 a minute per model; keep one spare
   const gemStatus = t => { $('gemStatus').textContent = t; };
@@ -294,7 +276,8 @@
   const GEM_PROMPT = 'Read the main maths question in this photo (the largest one). Do not explain. ' +
     'Reply with JSON only: {"expr": the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
     '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation with an unknown keeps its = sign, e.g. 3*x+4=19), ' +
-    '"answer": the answer}. If no maths question is visible reply {"expr":"","answer":""}.';
+    '"answer": the final answer only — just the number, no words or units; if the answer is a fraction give only the simplified fraction like 7/6, no decimal}. ' +
+    'If no maths question is visible reply {"expr":"","answer":""}.';
 
   async function geminiCall(model, b64, signal) {
     const generationConfig = { temperature: 0, maxOutputTokens: 120 };
@@ -384,11 +367,11 @@
     const e = new Error('No Gemini model available right now'); e.status = 429; e.retryMs = nextFreeIn(); throw e;
   }
 
-  async function ask(t, forced) {
+  async function ask() {
     if (!gem.key) { gemStatus('add your key'); $('gemKey').focus(); return; }
     if (gem.abort) gem.abort.abort();                         // a newer picture replaces one still in flight
     const ctrl = new AbortController();
-    gem.abort = ctrl; gem.busy = true; gem.sentThumb = t; gem.sentAt = now();
+    gem.abort = ctrl; gem.busy = true; gem.sentAt = now();
     const n = ++gem.count;
     setStatus(`Sending question #${n} to Gemini…`, 'busy');
     gemStatus(`sending #${n}…`);
@@ -398,27 +381,24 @@
       showGemError('');
       const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
       const expr = String(out.expr || '').trim(), gAns = String(out.answer || '').trim();
-      if (!expr && !gAns) { gemStatus(`#${n}: no question in view`); setStatus('Watching — no question in view', 'on'); return; }
-      const norm = x => x.toLowerCase().replace(/\s+/g, '');
-      if (!forced && norm(expr) === norm(gem.lastExpr)) { gemStatus(`#${n}: same question`); setStatus('Watching for the next question', 'on'); return; }
-      gem.lastExpr = expr;
+      if (!expr && !gAns) { gemStatus(`#${n}: no question in view`); setStatus('No question found — point the camera at it and press again', 'on'); speakText('no question'); return; }
       // Work the answer out on the device from Gemini's reading (exact); fall back to Gemini's own answer
-      const e = (window.EquationSolver && EquationSolver.solveExpr(expr)) || { input: expr || 'Question', kind: 'gemini', answer: gAns };
+      const e = (window.EquationSolver && EquationSolver.solveExpr(expr)) ||
+        { input: expr || 'Question', kind: 'gemini', answer: gAns.replace(/\s*\(.*\)\s*$/, '').replace(/^[a-z]\s*=\s*/i, '') };
       showAnswer(e, secs, model);
       gemStatus(`#${n} answered in ${secs} s`);
-      setStatus(`Answered #${n} in ${secs} s — watching for the next question`, gem.running ? 'on' : '');
+      setStatus(`Answered #${n} in ${secs} s — press again for the next question`, 'on');
     } catch (e) {
       if (e.name === 'AbortError') return;
-      gem.sentThumb = null;                                   // try this question again
       if (e.status === 429) {
         gem.waitUntil = now() + (e.retryMs || 5000);
         const s = Math.ceil((e.retryMs || 5000) / 1000);
         gemStatus(`free limit reached · ${s} s`);
-        setStatus(`Gemini's free limit is used up — carrying on in ${s} s`, 'busy');
+        setStatus(`Gemini's free limit is used up — try again in ${s} s`);
       } else if (isKeyError(e.message) || e.status === 401 || e.status === 403) {
-        showGemError(e.message); gemStatus('key problem — see message'); setStatus('Gemini key problem — see the Gemini panel'); stopWatching();
+        showGemError(e.message); gemStatus('key problem — see message'); setStatus('Gemini key problem — see the Gemini panel');
       } else {
-        showGemError(e.message); gem.waitUntil = now() + 1500; gemStatus('error — retrying');
+        showGemError(e.message); gemStatus('error — press again'); setStatus('Something went wrong — press again');
       }
     } finally {
       if (gem.abort === ctrl) { gem.busy = false; gem.abort = null; }
@@ -430,7 +410,7 @@
     body.innerHTML = '';
     const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
     const a = document.createElement('div'); a.className = 'a' + (/^✗|^no /.test(e.answer) ? ' bad' : '');
-    a.textContent = e.kind === 'arithmetic' ? e.answer : e.answer;
+    a.textContent = e.answer;
     const t = document.createElement('div'); t.className = 't'; t.textContent = `${secs} s · ${model}`;
     body.append(q, a, t);
     $('answerPanel').classList.remove('new'); void $('answerPanel').offsetWidth; $('answerPanel').classList.add('new');
@@ -447,50 +427,16 @@
   }
 
   function speak(answer) {
+    const a = String(answer || '').replace(/(\d+\.\d{3})\d+/g, '$1')
+      .replace(/^-/, 'minus ').replace(/[−]/g, ' minus ').replace(/[\/⁄]/g, ' over ').replace(/\s+/g, ' ');
+    speakText(a);
+  }
+  function speakText(a) {
     if (!gem.speak || !window.speechSynthesis) return;
-    let a = String(answer || '');
-    if (/^✓/.test(a)) a = 'correct';
-    a = a.replace(/(\d+\.\d{3})\d+/g, '$1').replace(/^✗ not quite — /, 'not quite, ').replace(/\(≈\s*([^)]*)\)/, ', about $1')
-         .replace(/[−-]/g, ' minus ').replace(/[\/⁄]/g, ' over ').replace(/×/g, ' times ').replace(/\s+/g, ' ');
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(a); u.rate = 1.05;
     speechSynthesis.speak(u);
     u.onend = () => { if (silentAudio && silentAudio.paused && stream) silentAudio.play().catch(() => {}); };
-  }
-
-  // Every 0.3 s: has the picture settled on something new since the last question sent?
-  // A new question changes ~4-5% of this preview; a steady hand under 1%.
-  async function tick() {
-    if (!gem.running) return;
-    await checkCamera();
-    const t = thumb();
-    if (t) {
-      gem.stableCount = (gem.prevThumb && changed(t, gem.prevThumb) < 0.015) ? gem.stableCount + 1 : 0;
-      const settled = gem.stableCount >= 2;                     // steady for ~0.6 s
-      const isNew = changed(t, gem.sentThumb) > 0.03;
-      if (now() < gem.waitUntil) {
-        if (gem.busy === false) setStatus(`Gemini's free limit is used up — carrying on in ${Math.ceil((gem.waitUntil - now()) / 1000)} s`, 'busy');
-      } else if (settled && isNew) {
-        ask(t);
-      } else if (gem.busy) {
-        gemStatus(`sending #${gem.count}… ${((now() - gem.sentAt) / 1000).toFixed(1)} s`);
-      }
-    }
-    gem.prevThumb = t;
-    gem.timer = setTimeout(tick, 300);
-  }
-  function startWatching() {
-    if (!gem.key) { setStatus('Add your Gemini key to start'); gemStatus('add your key'); return; }
-    stopWatching();
-    gem.running = true; gem.prevThumb = null; gem.sentThumb = null; gem.stableCount = 0; gem.lastExpr = '';
-    setStatus('Watching — point the camera at a question', 'on');
-    gemStatus('watching');
-    tick();
-  }
-  function stopWatching() {
-    gem.running = false;
-    clearTimeout(gem.timer);
-    if (gem.abort) { gem.abort.abort(); gem.abort = null; gem.busy = false; }
   }
 
   // =====================================================================
@@ -507,9 +453,8 @@
     return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
   function askNow() {
-    if (!stream) return;
-    const t = thumb();
-    if (t) ask(t, true);                                      // answer even if it's the same question
+    if (!stream || !video.videoWidth) return;
+    ask();
     if (silentAudio && silentAudio.paused) silentAudio.play().catch(() => {});
   }
   function unlockAudio() {
@@ -528,7 +473,6 @@
   //  Controls
   // =====================================================================
   $('gemKey').value = gem.key;
-  $('gemOn').checked = gem.on;
   $('gemSpeak').checked = gem.speak;
   gemStatus(gem.key ? 'ready' : 'add your key');
 
@@ -549,29 +493,22 @@
       await loadModels();
       const { model } = await callWithFallback(null);
       gemStatus(`key works ✓ (${model}, ${((now() - t0) / 1000).toFixed(1)} s)`);
-      if (gem.on && stream) startWatching();
+      if (stream) setStatus('Ready — press the button to ask', 'on');
     } catch (e) {
-      if (e.status === 429) { gemStatus('key works ✓ (free limit busy for a moment)'); if (gem.on && stream) startWatching(); }
+      if (e.status === 429) gemStatus('key works ✓ (free limit busy for a moment)');
       else { gemStatus('key problem — see message'); showGemError(e.message); }
     }
-  };
-  $('gemOn').onchange = () => {
-    gem.on = $('gemOn').checked; store.set('gemOn', gem.on ? '1' : '0');
-    if (!stream) return;
-    if (gem.on) startWatching(); else { stopWatching(); setStatus('Auto-answer off — use Ask now or the earphone button'); }
   };
   $('gemSpeak').onchange = () => {
     gem.speak = $('gemSpeak').checked; store.set('gemSpeak', gem.speak ? '1' : '0');
     if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('Answers will be read aloud'));
   };
 
-  let wasRunning = false;
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { wasRunning = gem.running; stopWatching(); return; }
-    if (!stream) return;
+    if (document.hidden || !stream) return;
     const t = stream.getVideoTracks()[0];
     if (!t || t.readyState === 'ended') startCamera();
-    else { video.play().catch(() => {}); if (wasRunning) startWatching(); }
+    else { video.play().catch(() => {}); if (silentAudio && silentAudio.paused) silentAudio.play().catch(() => {}); }
   });
 })();
 </script>

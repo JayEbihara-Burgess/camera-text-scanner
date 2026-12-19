@@ -4,9 +4,8 @@ A single-page web app for iPhone and iPad (Safari) that watches the camera and a
 
 ## How it works
 
-- Tap the camera area once: the camera, auto-answer and read-aloud all start.
-- Every 0.3 s the app checks whether a **new question** has appeared and the picture has **settled**. Only then does it send one small picture (~60 KB) to Gemini, so a question held still costs a single request.
-- Gemini (Flash-Lite, thinking off) only **reads** the question and returns it as a calculator expression; the answer is worked out **exactly on the device** (`solver.js`, math.js) and read aloud.
+- Tap the camera area once: the camera and read-aloud start. **Nothing is sent until you press the button** (earphone play/pause, AirPods stem, or Ask now).
+- Gemini (Flash-Lite, thinking off) only **reads** the question and returns it as a calculator expression; the answer is worked out **exactly on the device** (`solver.js`, math.js) and shown and read aloud as just the number (fractions as fractions, e.g. 7/6).
 - Handles arithmetic, percentages (`40% of 580`), fractions, decimals and one-unknown equations (`3x + 4 = 19`, quadratics).
 - **Free-tier limits**: each Gemini model allows about 15 requests a minute. The app keeps under that, and when one model is used up it switches straight to the next available model (each has its own allowance) instead of waiting.
 - **Earphones**: play/pause (middle button on wired earphones, or squeeze an AirPods stem) asks Gemini immediately.
