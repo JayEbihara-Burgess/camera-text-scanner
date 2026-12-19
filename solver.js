@@ -1,48 +1,13 @@
 /*
- * Equation detection and solving for OCR'd text.
- * Works in the browser (uses window.math from math.js) and in Node (require('mathjs')) for testing.
- *
- * Handles:
- *   - arithmetic:        12 × 7 =      3 + 4 × 2     (2+3)^2 = ?
- *   - checking:          2 + 3 = 5     (says whether it's right)
- *   - one-variable eqns: 3x + 4 = 19   x^2 - 5x + 6 = 0   2^x = 32
+ * Works out the maths question Gemini has read, exactly, on the device.
+ * Works in the browser (window.math from math.js) and in Node (require('mathjs')) for testing.
+ *   arithmetic:   712/8   40%*580   (1/2)+(2/3)   18.3*25.5
+ *   checking:     2+3=6   (says whether it's right)
+ *   one unknown:  3*x+4=19   x^2-5*x+6=0   2^x=32
  */
 (function (root) {
   const math = root.math || (typeof require !== 'undefined' ? require('mathjs') : null);
   const FUNC_RE = /sqrt|log10|log|sin|cos|tan|abs|pi/g;
-
-  // ---------- clean up OCR text into something math.js can read ----------
-  function normalize(raw) {
-    let s = String(raw || '');
-    s = s
-      .replace(/[×✕✖∗·•]/g, '*')
-      .replace(/÷/g, '/')
-      .replace(/[−–—‐]/g, '-')
-      .replace(/²/g, '^2').replace(/³/g, '^3')
-      .replace(/π/g, 'pi')
-      .replace(/√\s*(\d+(?:\.\d+)?|\([^)]*\))/g, 'sqrt($1)')
-      .replace(/(\d+(?:\.\d+)?)\s*%/g, '($1*0.01)')                // 20% -> (20*0.01)
-      .replace(/\)\s*of\b/gi, ')*')                                  // "20% of 190"
-      .replace(/[[{]/g, '(').replace(/[\]}]/g, ')')
-      .replace(/[?？]/g, '')
-      .replace(/(\d),(\d{3})(?!\d)/g, '$1$2')       // 1,000 -> 1000
-      .replace(/\bln\s*\(/g, 'LN(')
-      .replace(/\blog\s*\(/g, 'log10(')
-      .replace(/LN\(/g, 'log(');
-    // Allow at most one stray OCR character, then drop it
-    const stray = s.match(/[^0-9a-zA-Z+\-*/^().=\s]/g) || [];
-    if (stray.length > 1) return null;
-    s = s.replace(/[^0-9a-zA-Z+\-*/^().=\s]/g, '');
-    s = s.replace(/\s+/g, ' ').trim();
-    // "3 x 4" or "3x4" means multiply
-    s = s.replace(/(\d|\))\s*[xX]\s*(?=\d|\()/g, '$1*');
-    s = s.replace(/={2,}/g, '=');
-    // Common OCR misreads of powers: superscript "x²" read as "x2", caret "x^2" read as "x*2"
-    s = s.replace(/(^|[^a-zA-Z])([a-zA-Z])\*?(\d)(?![\d.])/g, '$1$2^$3');
-    // Treat capital X / Y as the same unknown as x / y
-    s = s.replace(/(^|[^a-zA-Z])([A-Z])(?![a-zA-Z])/g, (m, p, c) => p + c.toLowerCase());
-    return s;
-  }
 
   // ---------- number formatting ----------
   function toFraction(x, maxDen = 1000) {
@@ -165,65 +130,36 @@
     return near.map(r => `${v} = ${fmt(r)}`).join(',  ') + (all.length > 4 ? ',  …' : '');
   }
 
-  /** Look at one line of text. Returns null if it isn't maths, else { input, kind, answer }. */
-  function analyse(rawLine) {
-    const s = normalize(rawLine);
-    if (!s || !/\d/.test(s) || s.length < 3) return null;
-    const stripped = s.replace(FUNC_RE, '');
-    if (/[a-zA-Z]{2,}/.test(stripped)) return null;               // words, not maths
-    const letters = [...new Set(stripped.match(/[a-zA-Z]/g) || [])];
-    // Only answer with fractions when the question itself has division or fractions
+  /** Work out an expression Gemini has already read cleanly, e.g. "712/8", "40%*580", "3*x+4=19". */
+  function solveExpr(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return null;
+    s = s.replace(/[×✕✖∗·]/g, '*').replace(/÷/g, '/').replace(/[−–—]/g, '-')
+      .replace(/²/g, '^2').replace(/³/g, '^3').replace(/π/g, 'pi').replace(/√/g, 'sqrt')
+      .replace(/(\d+(?:\.\d+)?)\s*%/g, '($1*0.01)').replace(/\bof\b/gi, '*')
+      .replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/[?？]/g, '')
+      .replace(/=\s*$/, '').trim();
+    if (!s) return null;
     preferFractions = /\//.test(s);
-    const parts = s.split('=');
-    if (parts.length > 2) return null;
-    const lhs = parts[0].trim(), rhs = parts.length === 2 ? parts[1].trim() : null;
-    if (!lhs) return null;
-    // Reject fragments cut off by the camera, e.g. "+ 4 =" or "3x + = 19"
-    const partial = e => /^[+*/^]/.test(e) || /[+\-*/^(]$/.test(e) || /\(\s*\)/.test(e);
-    if (partial(lhs) || (rhs && partial(rhs))) return null;
-    const hasOp = e => /[+\-*/^]/.test(e.replace(/^\s*-/, '')) || /sqrt|log|sin|cos|tan|abs/.test(e);
-
     try {
-      // Arithmetic: "3 + 4 × 2" or "12 × 7 ="
-      if (!rhs && letters.length === 0) {
-        if (!hasOp(lhs)) return null;
-        if (rhs === null && /^\d+\s*([/\-])\s*\d+\s*\1\s*\d+$/.test(lhs)) return null; // dates like 19/12/2026
-        if (rhs === null && /^\d{3,}\s*-\s*\d{3,}$/.test(lhs)) return null;            // phone / ref numbers
-        const val = evaluateNum(lhs);
-        return { input: pretty(lhs) + ' =', kind: 'arithmetic', answer: fmt(val) };
+      if (s.includes('=')) {
+        const [lhs, rhs] = s.split('=').map(x => x.trim());
+        const vars = [...new Set(s.replace(FUNC_RE, '').match(/[a-zA-Z]/g) || [])];
+        if (vars.length === 1) return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'equation', answer: solveFor(vars[0], lhs, rhs) };
+        if (vars.length === 0) {
+          const a = evaluateNum(lhs), b = evaluateNum(rhs);
+          const ok = Math.abs(a - b) < 1e-9 * (1 + Math.abs(a));
+          return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'check', answer: ok ? '✓ correct' : `✗ not quite — ${pretty(lhs)} = ${fmt(a)}` };
+        }
+        return null;
       }
-      // Checking a finished sum: "2 + 3 = 5"
-      if (rhs && letters.length === 0) {
-        if (!hasOp(lhs) && !hasOp(rhs)) return null;
-        const a = evaluateNum(lhs), b = evaluateNum(rhs);
-        const ok = Math.abs(a - b) < 1e-9 * (1 + Math.abs(a));
-        return {
-          input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'check',
-          answer: ok ? '✓ correct' : `✗ not quite — ${pretty(lhs)} = ${fmt(a)}`
-        };
-      }
-      // One unknown: "3x + 4 = 19"
-      if (rhs && letters.length === 1) {
-        const v = letters[0];
-        return { input: pretty(lhs) + ' = ' + pretty(rhs), kind: 'equation', answer: solveFor(v, lhs, rhs) };
-      }
+      return { input: pretty(s) + ' =', kind: 'arithmetic', answer: fmt(evaluateNum(s)) };
     } catch (e) {
       return null;
     }
-    return null;
   }
 
-  /** Find every line in a block of OCR text that is solvable maths. */
-  function findEquations(text) {
-    const out = [], seen = new Set();
-    String(text || '').split(/\n+/).forEach(line => {
-      const r = analyse(line);
-      if (r && !seen.has(r.input)) { seen.add(r.input); out.push(r); }
-    });
-    return out;
-  }
-
-  const api = { normalize, analyse, findEquations, fmt };
+  const api = { solveExpr, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.EquationSolver = api;
 })(typeof window !== 'undefined' ? window : globalThis);

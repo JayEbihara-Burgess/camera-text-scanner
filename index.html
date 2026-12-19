@@ -24,998 +24,236 @@
   /* The viewer takes the camera's own shape (--ar) so the whole picture is shown, never cropped */
   .viewer { --ar: 4 / 3; --maxh: 62vh; position: relative; margin: 0 auto; background: #000;
     aspect-ratio: var(--ar); width: min(100%, calc(var(--maxh) * (var(--ar))));
-    border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
-    isolation: isolate;
-    touch-action: none; -webkit-user-select: none; user-select: none; }
+    border-radius: 16px; overflow: hidden; border: 1px solid var(--line); isolation: isolate; }
   @supports (height: 1svh) { .viewer { --maxh: 62svh; } }
-  video, #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  #still { display: none; }
-
-  /* Adjustable scan box: drag inside to move, drag a corner to resize */
-  .frame { position: absolute; display: none; border: 2px solid #fff; border-radius: 10px;
-    box-shadow: 0 0 0 3000px rgba(0,0,0,.38); cursor: move; touch-action: none; z-index: 2; }
-  .frame.on { display: block; }
-  .frame .h { position: absolute; width: 44px; height: 44px; touch-action: none; }
-  .frame .h::after { content: ''; position: absolute; left: 4px; top: 4px; width: 18px; height: 18px;
-    background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
-  .h.nw { left: -10px; top: -10px; cursor: nwse-resize; }
-  .h.ne { right: -10px; top: -10px; cursor: nesw-resize; }
-  .h.sw { left: -10px; bottom: -10px; cursor: nesw-resize; }
-  .h.se { right: -10px; bottom: -10px; cursor: nwse-resize; }
-  .h.ne::after { left: auto; right: 4px; } .h.sw::after { top: auto; bottom: 4px; }
-  .h.se::after { left: auto; top: auto; right: 4px; bottom: 4px; }
-  .frame.dragging { border-color: var(--accent); }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .placeholder { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; cursor: pointer;
+    text-align: center; padding: 24px; color: var(--muted); }
   .res { position: absolute; top: 10px; right: 10px; z-index: 3; font-size: .72rem; color: #fff;
     background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 999px; display: none; pointer-events: none; }
-  .placeholder { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center;
-    text-align: center; padding: 24px; color: var(--muted); }
-  .status { margin: 8px auto 0; max-width: 100%;
-    background: var(--panel); border: 1px solid var(--line); padding: 8px 12px;
-    border-radius: 10px; font-size: .85rem; display: none; }
-  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
-  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 
-  .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 14px 0 10px; }
+  .status { margin: 8px auto 0; background: var(--panel); border: 1px solid var(--line);
+    padding: 10px 12px; border-radius: 10px; font-size: .9rem; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.on { background: var(--ok); animation: blink 1s infinite alternate; }
+  .dot.busy { background: var(--accent); animation: blink .4s infinite alternate; }
+  @keyframes blink { to { opacity: .25; } }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 12px 0; }
   button { font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--panel);
     color: var(--text); padding: 14px 10px; border-radius: 12px; cursor: pointer; }
   button:active { transform: scale(.98); }
   button:disabled { opacity: .45; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.on { background: var(--ok); border-color: var(--ok); color: #06240f; }
 
-  .options { display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
-    font-size: .9rem; color: var(--muted); margin-bottom: 14px; }
-  .options label { display: flex; align-items: center; gap: 6px; }
-  select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--line);
-    border-radius: 8px; padding: 6px 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .panel h2 { font-size: 1rem; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .panel h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; text-align: right; }
 
-  .result { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
-  .result-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  .result-head h2 { font-size: 1rem; margin: 0; }
-  .conf { font-size: .8rem; color: var(--muted); }
-  textarea { width: 100%; min-height: 140px; resize: vertical; background: var(--bg); color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px; padding: 12px;
-    font: 1rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .row { display: flex; gap: 10px; margin-top: 10px; }
-  .row button { flex: 1; padding: 10px; }
-
-  .solutions { background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
-    padding: 14px; margin-bottom: 14px; }
-  .solutions h2 { font-size: 1rem; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
-  .solutions h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; }
-  .eq { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
-  .eq.new { border-color: var(--ok); animation: pop .5s ease; }
+  .answer .q { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: 1.05rem; word-break: break-word; }
+  .answer .a { font-size: 2.6rem; font-weight: 800; color: var(--ok); margin-top: 4px; word-break: break-word; line-height: 1.15; }
+  .answer .a.bad { color: var(--warn); font-size: 1.4rem; }
+  .answer .t { color: var(--muted); font-size: .8rem; margin-top: 6px; }
+  .answer.new { animation: pop .4s ease; }
   @keyframes pop { from { transform: scale(.97); } to { transform: scale(1); } }
-  .eq .q { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .9rem; }
-  .eq .a { font-size: 1.25rem; font-weight: 700; margin-top: 4px; color: var(--ok); word-break: break-word; }
-  .eq .a.bad { color: var(--warn); }
-  .empty { color: var(--muted); font-size: .9rem; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok);
-    margin-right: 6px; animation: blink 1s infinite alternate; }
-  @keyframes blink { to { opacity: .25; } }
-  .gemini { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
-  .gemini h2 { font-size: 1rem; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
-  .gemini h2 small { font-weight: 400; color: var(--muted); font-size: .8rem; text-align: right; }
-  .gemini .keyrow { display: flex; gap: 8px; margin-bottom: 10px; }
-  .gemini input[type=password] { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text);
+  .empty { color: var(--muted); }
+
+  .keyrow { display: flex; gap: 8px; margin-bottom: 10px; }
+  .keyrow input { flex: 1; min-width: 0; font: inherit; background: var(--bg); color: var(--text);
     border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  .gemini .keyrow button { padding: 10px 14px; }
-  .gemini .toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .95rem; }
-  .gemini .toggles label { display: flex; align-items: center; gap: 8px; }
-  .gemini input[type=checkbox] { width: 20px; height: 20px; }
-  .gemini .hint { color: var(--muted); font-size: .8rem; margin: 8px 0 0; line-height: 1.45; }
-  .gemini .hint a { color: var(--accent); }
-  .gemini .hint.err { color: var(--warn); word-break: break-word; }
-  .history { margin-top: 16px; }
-  .history h2 { font-size: 1rem; margin: 0 0 8px; }
-  .history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .history li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-    padding: 10px 12px; font-family: ui-monospace, Menlo, monospace; font-size: .85rem;
-    white-space: pre-wrap; word-break: break-word; cursor: pointer; }
-  .history li small { display: block; color: var(--muted); font-family: inherit; margin-bottom: 4px; }
-  /* iPad / tablet / desktop landscape: camera on the left, answers on the right */
+  .keyrow button { padding: 10px 14px; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .toggles label { display: flex; align-items: center; gap: 8px; }
+  .toggles input { width: 20px; height: 20px; }
+  .hint { color: var(--muted); font-size: .8rem; margin: 8px 0 0; line-height: 1.45; }
+  .hint a { color: var(--accent); }
+  .err { color: var(--warn); word-break: break-word; }
+
+  .history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .history li { font-family: ui-monospace, Menlo, monospace; font-size: .85rem; color: var(--muted); }
+  .history li b { color: var(--text); }
+
+  /* iPad / tablet landscape: camera on the left, answers on the right */
   @media (min-width: 900px) and (orientation: landscape) {
     main { max-width: 1400px; }
     .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
-    .viewer { --maxh: calc(100vh - 290px); }
-    @supports (height: 1svh) { .viewer { --maxh: calc(100svh - 290px); } }
-    .side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+    .viewer { --maxh: calc(100vh - 230px); }
+    @supports (height: 1svh) { .viewer { --maxh: calc(100svh - 230px); } }
   }
-  /* iPad portrait: a bit more room for the camera */
-  @media (min-width: 700px) and (orientation: portrait) {
-    main { max-width: 900px; }
-    .viewer { --maxh: 55vh; }
-  }
+  @media (min-width: 700px) and (orientation: portrait) { main { max-width: 900px; } .viewer { --maxh: 55vh; } }
   @media (min-width: 700px) { h1 { font-size: 1.5rem; } button { padding: 16px 12px; font-size: 1.05rem; } }
-  .note { color: var(--muted); font-size: .8rem; margin-top: 18px; line-height: 1.5; }
-  .err { color: var(--warn); }
 </style>
 </head>
 <body>
 <main>
   <h1>Camera Text Scanner</h1>
-  <p class="sub">Point your camera at text or a maths problem. It scans automatically every second and solves any equation it sees. Everything runs on your device.</p>
+  <p class="sub">Point the camera at a maths question. Gemini reads each new question by itself and the answer is worked out and read aloud.</p>
 
   <div class="layout">
-  <div class="cam">
-  <div class="viewer" id="viewer">
-    <video id="video" playsinline muted autoplay></video>
-    <canvas id="still"></canvas>
-    <div class="frame" id="frame">
-      <div class="h nw" data-h="nw"></div><div class="h ne" data-h="ne"></div>
-      <div class="h sw" data-h="sw"></div><div class="h se" data-h="se"></div>
+    <div class="cam">
+      <div class="viewer" id="viewer">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="res" id="res"></div>
+        <div class="placeholder" id="placeholder">
+          <div><b style="font-size:1.3rem">Tap here to start</b><br><small>One tap starts the camera, auto-answer and read-aloud.<br>Your browser will ask for camera permission.</small></div>
+        </div>
+      </div>
+      <div class="status"><span class="dot" id="dot"></span><span id="statusText">Camera off</span></div>
+      <div class="controls">
+        <button id="startBtn" class="primary">Start</button>
+        <button id="askBtn" disabled>Ask now</button>
+        <button id="flipBtn" disabled>Flip camera</button>
+      </div>
     </div>
-    <div class="res" id="res"></div>
-    <div class="placeholder" id="placeholder">
-      <div><b style="font-size:1.3rem">Tap here to start</b><br><small>One tap starts the camera, auto-answer and read-aloud.<br>Your browser will ask for camera permission.</small></div>
+
+    <div class="side">
+      <section class="panel answer" id="answerPanel">
+        <h2>Answer <small id="answerMeta"></small></h2>
+        <div id="answerBody"><p class="empty">Waiting for a question…</p></div>
+      </section>
+
+      <section class="panel">
+        <h2>Gemini <small id="gemStatus">add your key</small></h2>
+        <div class="keyrow">
+          <input type="password" id="gemKey" placeholder="Paste your Gemini API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="gemSave">Save &amp; test</button>
+        </div>
+        <div class="toggles">
+          <label><input type="checkbox" id="gemOn"> Answer automatically</label>
+          <label><input type="checkbox" id="gemSpeak"> Read answers aloud</label>
+        </div>
+        <p class="hint err" id="gemError" hidden></p>
+        <p class="hint">Earphones: pressing play/pause (middle button on wired earphones, or squeezing an AirPods stem) asks Gemini straight away.
+          Free key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> — kept only on this device and sent only to Google.</p>
+      </section>
+
+      <section class="panel history" id="historyPanel" hidden>
+        <h2>Recent</h2>
+        <ul id="history"></ul>
+      </section>
     </div>
   </div>
-
-  <div class="status" id="status"><span id="statusText">Loading…</span><div class="bar"><i id="progress"></i></div></div>
-  <div class="controls">
-    <button id="startBtn" class="primary">Start camera</button>
-    <button id="scanBtn" disabled>Scan</button>
-    <button id="liveBtn" disabled>Auto-scan: off</button>
-  </div>
-
-  <div class="options">
-    <label><input type="checkbox" id="cropToggle"> Scan inside box only</label>
-    <button id="resetBox" style="padding:6px 10px">Reset box</button>
-    <label>Mode
-      <select id="mode">
-        <option value="all">Words, numbers &amp; symbols</option>
-        <option value="maths">Maths (more accurate for equations)</option>
-        <option value="digits">Numbers only</option>
-      </select>
-    </label>
-    <label><button id="flipBtn" disabled style="padding:6px 10px">Flip camera</button></label>
-  </div>
-  <p class="sub" style="margin-top:-4px">Drag the box to move it, or drag its corners to resize.</p>
-  </div>
-
-  <div class="side">
-
-  <section class="gemini" id="geminiPanel">
-    <h2>Gemini auto-answer <small id="gemStatus">off</small></h2>
-    <div class="keyrow" id="keyRow">
-      <input type="password" id="gemKey" placeholder="Paste your Gemini API key" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button id="gemSave">Save &amp; test</button>
-    </div>
-    <div class="toggles">
-      <label><input type="checkbox" id="gemOn"> Answer automatically</label>
-      <label><input type="checkbox" id="gemSpeak"> Read answers aloud (both modes)</label>
-    </div>
-    <p class="hint err" id="gemError" hidden></p>
-    <p class="hint" id="gemHint">Earphones: once started, pressing play/pause (middle button on wired earphones, or squeezing an
-      AirPods stem) sends the current picture to Gemini straight away.<br>Hands-free: once it's on, Gemini answers each new question by itself as soon as the camera
-      settles on it. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
-      The key is kept only on this device and sent only to Google.</p>
-  </section>
-
-  <section class="solutions">
-    <h2>Equations <small id="eqStatus"></small></h2>
-    <div id="eqList"><p class="empty">No equation spotted yet.</p></div>
-  </section>
-
-  <section class="result">
-    <div class="result-head">
-      <h2>Transcribed text</h2>
-      <span class="conf" id="conf"></span>
-    </div>
-    <textarea id="output" placeholder="Scanned text will appear here…"></textarea>
-    <div class="row">
-      <button id="copyBtn">Copy</button>
-      <button id="shareBtn">Share</button>
-      <button id="clearBtn">Clear</button>
-    </div>
-  </section>
-
-  <section class="history" id="historySection" hidden>
-    <h2>Recent scans</h2>
-    <ul id="history"></ul>
-  </section>
-
-  </div>
-  </div>
-
-  <p class="note">
-    Tips: hold steady, fill the box with the text, and use good light. Camera access needs HTTPS
-    (or localhost). Text recognition uses <a href="https://tesseract.projectnaptha.com/" style="color:var(--accent)">Tesseract.js</a>;
-    images never leave your phone.
-  </p>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
 <script src="solver.js"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const video = $('video'), still = $('still'), frame = $('frame');
-  const startBtn = $('startBtn'), scanBtn = $('scanBtn'), liveBtn = $('liveBtn'), flipBtn = $('flipBtn');
-  const output = $('output'), conf = $('conf'), statusEl = $('status'), statusText = $('statusText'), progress = $('progress');
-  const cropToggle = $('cropToggle'), modeSel = $('mode');
+  const video = $('video'), viewer = $('viewer'), startBtn = $('startBtn'), askBtn = $('askBtn'), flipBtn = $('flipBtn');
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  const setStatus = (text, state) => { $('statusText').textContent = text; $('dot').className = 'dot' + (state ? ' ' + state : ''); };
+  const now = () => performance.now();
 
-  let stream = null, facing = 'environment', worker = null, workerReady = null;
-  const AUTO_SCAN_MS = 1000;
-  const DEBUG = /[?&]debug/.test(location.search);   // open the page with ?debug to log what was read
-  let busy = false, live = false, liveTimer = null, lastLiveText = '', lastEqKey = '';
-  const history = [];
+  // =====================================================================
+  //  Camera
+  // =====================================================================
+  let stream = null, facing = 'environment';
 
-  // ---------- status ----------
-  function showStatus(text, pct) {
-    statusEl.style.display = 'block';
-    statusText.textContent = text;
-    progress.style.width = pct == null ? '0%' : Math.round(pct * 100) + '%';
-  }
-  function hideStatus() { statusEl.style.display = 'none'; }
-
-  // ---------- OCR worker ----------
-  function getWorker() {
-    if (workerReady) return workerReady;
-    workerReady = (async () => {
-      showStatus('Loading text recognition…', 0);
-      worker = await Tesseract.createWorker('eng', 1, {
-        logger: m => {
-          if (m.status === 'recognizing text') { if (live) progress.style.width = Math.round(m.progress * 100) + '%'; else showStatus('Reading text…', m.progress); }
-          else if (m.progress != null && !live) showStatus(cap(m.status) + '…', m.progress);
-        }
-      });
-      await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.AUTO, preserve_interword_spaces: '1' });
-      hideStatus();
-      return worker;
-    })().catch(err => { workerReady = null; throw err; });
-    return workerReady;
-  }
-  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
-
-  // ---------- camera ----------
-  async function startCamera() {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      output.value = 'This browser cannot access the camera. Open the page over HTTPS in Safari or Chrome.';
-      return;
+  // Ask for the full 4:3 sensor picture, stepping down; reject tiny pictures (Safari once gave 192x144)
+  async function openCamera() {
+    const attempts = [
+      { width: { ideal: 1920 }, height: { ideal: 1440 } },
+      { width: { ideal: 1280 }, height: { ideal: 960 } },
+      { width: { ideal: 1920 }, height: { ideal: 1080 } },
+      {}
+    ];
+    let lastErr;
+    for (let i = 0; i < attempts.length; i++) {
+      let s;
+      try { s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, ...attempts[i] } }); }
+      catch (err) { if (err.name === 'NotAllowedError') throw err; lastErr = err; continue; }
+      const st = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings() : {};
+      const px = (st.width || 0) * (st.height || 0);
+      if (!px || px >= 640 * 480 || i === attempts.length - 1) return s;
+      s.getTracks().forEach(t => t.stop());
     }
-    stopCamera();
-    try {
-      stream = await openCamera();
-    } catch (err) {
+    throw lastErr || new Error('No camera available');
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) { setStatus('This browser cannot use the camera — open the page over HTTPS in Safari or Chrome'); return; }
+    stopCamera(true);
+    try { stream = await openCamera(); }
+    catch (err) {
       $('placeholder').innerHTML = '<div class="err">Camera blocked or unavailable.<br><small>' +
-        (err.name === 'NotAllowedError' ? 'Allow camera access in your browser settings and try again.' : err.message) +
-        '</small></div>';
+        (err.name === 'NotAllowedError' ? 'Allow camera access in Settings › Safari › Camera, then reload.' : err.message) + '</small></div>';
       return;
     }
     video.srcObject = stream;
     await video.play().catch(() => {});
     fitViewer();
     watchCamera();
-    frame.classList.toggle('on', cropToggle.checked);
     $('placeholder').style.display = 'none';
-    still.style.display = 'none';
-    startBtn.textContent = 'Stop camera';
-    startBtn.classList.remove('primary');
-    scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = false;
-    scanBtn.classList.add('primary');
-    if (gem.on && gem.key) { startGemini(); return; }      // Gemini mode: no on-device reader needed
-    getWorker()
-      .then(() => { if (stream && !gem.on) setLive(true); })   // start auto-scanning straight away
-      .catch(e => showStatus('Could not load OCR: ' + e.message));
+    startBtn.textContent = 'Stop'; startBtn.classList.remove('primary');
+    askBtn.disabled = flipBtn.disabled = false; askBtn.classList.add('primary');
+    if (gem.on) startWatching(); else setStatus('Camera on — auto-answer is off (use Ask now)');
   }
 
-  function stopCamera() {
-    setLive(false);
-    stopGemini();
+  function stopCamera(quiet) {
+    stopWatching();
     if (stream) stream.getTracks().forEach(t => t.stop());
-    stream = null;
-    video.srcObject = null;
-    startBtn.textContent = 'Start camera';
-    startBtn.classList.add('primary');
-    scanBtn.disabled = liveBtn.disabled = flipBtn.disabled = true;
-    scanBtn.classList.remove('primary');
-    $('placeholder').style.display = 'grid';
-    frame.classList.remove('on');
-    $('res').style.display = 'none';
+    stream = null; video.srcObject = null;
+    startBtn.textContent = 'Start'; startBtn.classList.add('primary');
+    askBtn.disabled = flipBtn.disabled = true; askBtn.classList.remove('primary');
+    $('placeholder').style.display = 'grid'; $('res').style.display = 'none';
+    if (!quiet) setStatus('Camera off');
   }
 
-  // Ask for the full 4:3 sensor picture, falling back step by step. Safari sometimes hands back a
-  // tiny 192x144 picture for some requests, which is far too blurry to read, so those are rejected.
-  async function openCamera() {
-    const attempts = [
-      { width: { ideal: 1920 }, height: { ideal: 1440 } },
-      { width: { ideal: 1280 }, height: { ideal: 960 } },
-      { width: { ideal: 1920 }, height: { ideal: 1080 } },
-      { width: { ideal: 1280 }, height: { ideal: 720 } },
-      {}
-    ];
-    let lastErr;
-    for (let i = 0; i < attempts.length; i++) {
-      let s;
-      try {
-        s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, ...attempts[i] } });
-      } catch (err) {
-        if (err.name === 'NotAllowedError') throw err;
-        lastErr = err;
-        continue;
-      }
-      const st = s.getVideoTracks()[0].getSettings ? s.getVideoTracks()[0].getSettings() : {};
-      const pixels = (st.width || 0) * (st.height || 0);
-      if (!pixels || pixels >= 640 * 480 || i === attempts.length - 1) return s;
-      s.getTracks().forEach(t => t.stop());       // too small: try the next option
-    }
-    throw lastErr || new Error('No camera available');
+  function fitViewer() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return;
+    viewer.style.setProperty('--ar', `${vw} / ${vh}`);
+    $('res').textContent = `${vw}×${vh}`; $('res').style.display = 'block';
   }
+  video.addEventListener('loadedmetadata', fitViewer);
+  video.addEventListener('resize', fitViewer);
+  window.addEventListener('orientationchange', () => setTimeout(fitViewer, 300));
 
-  // ---------- watchdog: restart the camera if the picture freezes or goes black ----------
+  // Watchdog: restart the camera if the picture freezes, goes black or stops
   let lastFrameAt = 0, restarting = false;
   function watchCamera() {
-    lastFrameAt = performance.now();
+    lastFrameAt = now();
     if (video.requestVideoFrameCallback) {
-      const tick = () => { lastFrameAt = performance.now(); if (stream) video.requestVideoFrameCallback(tick); };
+      const tick = () => { lastFrameAt = now(); if (stream) video.requestVideoFrameCallback(tick); };
       video.requestVideoFrameCallback(tick);
     }
     const track = stream && stream.getVideoTracks()[0];
-    if (track) track.addEventListener('ended', () => restartCamera('camera stopped'));
+    if (track) track.addEventListener('ended', () => restartCamera());
   }
   async function checkCamera() {
     if (!stream || restarting) return;
     const track = stream.getVideoTracks()[0];
-    if (!track || track.readyState === 'ended') return restartCamera('camera stopped');
+    if (!track || track.readyState === 'ended') return restartCamera();
     if (video.paused) await video.play().catch(() => {});
-    if (video.requestVideoFrameCallback && performance.now() - lastFrameAt > 4000) {
-      return restartCamera('picture froze');
-    }
+    if (video.requestVideoFrameCallback && now() - lastFrameAt > 4000) return restartCamera();
   }
-  async function restartCamera(reason) {
+  async function restartCamera() {
     if (restarting || !stream) return;
     restarting = true;
-    console.warn('Restarting camera:', reason);
     try { await startCamera(); } finally { restarting = false; }
   }
 
-  // ---------- viewer sizing: match the camera's real shape ----------
-  const viewer = $('viewer');
-  function fitViewer() {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (vw && vh) {
-      viewer.style.setProperty('--ar', `${vw} / ${vh}`);
-      const res = $('res');
-      res.textContent = `${vw}×${vh}`;
-      res.style.display = 'block';
-    }
-    layoutFrame();
-  }
-
-  // Where the video picture actually sits inside the viewer (in px)
-  function videoRect() {
-    const b = viewer.getBoundingClientRect();
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw || !vh) return { x: 0, y: 0, w: b.width, h: b.height };
-    const scale = Math.min(b.width / vw, b.height / vh);
-    const w = vw * scale, h = vh * scale;
-    return { x: (b.width - w) / 2, y: (b.height - h) / 2, w, h };
-  }
-
-  // ---------- adjustable scan box (stored as fractions of the picture) ----------
-  const DEFAULT_CROP = { x: 0.08, y: 0.3, w: 0.84, h: 0.4 };
-  let crop = loadCrop();
-  function loadCrop() {
-    try {
-      const c = JSON.parse(localStorage.getItem('scanBox'));
-      if (c && [c.x, c.y, c.w, c.h].every(n => typeof n === 'number')) return c;
-    } catch (e) {}
-    return { ...DEFAULT_CROP };
-  }
-  function saveCrop() { try { localStorage.setItem('scanBox', JSON.stringify(crop)); } catch (e) {} }
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-
-  function layoutFrame() {
-    const r = videoRect();
-    frame.style.left = r.x + crop.x * r.w + 'px';
-    frame.style.top = r.y + crop.y * r.h + 'px';
-    frame.style.width = crop.w * r.w + 'px';
-    frame.style.height = crop.h * r.h + 'px';
-  }
-
-  frame.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    const handle = (e.target.dataset && e.target.dataset.h) || 'move';
-    const r = videoRect(), start = { ...crop }, px = e.clientX, py = e.clientY, MIN = 0.06;
-    frame.setPointerCapture(e.pointerId);
-    frame.classList.add('dragging');
-    const onMove = ev => {
-      const dx = (ev.clientX - px) / r.w, dy = (ev.clientY - py) / r.h;
-      let { x, y, w, h } = start;
-      if (handle === 'move') {
-        x = clamp(x + dx, 0, 1 - w);
-        y = clamp(y + dy, 0, 1 - h);
-      } else {
-        if (handle.includes('w')) { const nx = clamp(x + dx, 0, x + w - MIN); w += x - nx; x = nx; }
-        if (handle.includes('e')) { w = clamp(w + dx, MIN, 1 - x); }
-        if (handle.includes('n')) { const ny = clamp(y + dy, 0, y + h - MIN); h += y - ny; y = ny; }
-        if (handle.includes('s')) { h = clamp(h + dy, MIN, 1 - y); }
-      }
-      crop = { x, y, w, h };
-      layoutFrame();
-    };
-    const onUp = () => {
-      frame.removeEventListener('pointermove', onMove);
-      frame.removeEventListener('pointerup', onUp);
-      frame.removeEventListener('pointercancel', onUp);
-      frame.classList.remove('dragging');
-      saveCrop();
-      lastLiveText = '';            // re-read the new area on the next auto-scan
-    };
-    frame.addEventListener('pointermove', onMove);
-    frame.addEventListener('pointerup', onUp);
-    frame.addEventListener('pointercancel', onUp);
-  });
-
-  // Keep everything lined up when the iPad / phone rotates or the window changes size
-  video.addEventListener('loadedmetadata', fitViewer);
-  video.addEventListener('resize', fitViewer);          // fires when the camera's size flips on rotation
-  window.addEventListener('resize', () => requestAnimationFrame(layoutFrame));
-  window.addEventListener('orientationchange', () => setTimeout(fitViewer, 300));
-  if (window.ResizeObserver) new ResizeObserver(layoutFrame).observe(viewer);
-
-  // ---------- frame capture + preprocessing ----------
-  // iPad Safari has a small limit on total canvas memory. Creating new full-size canvases on every
-  // scan used it up and turned the camera black, so the same few canvases are reused every time.
-  const workCanvas = document.createElement('canvas');
-  const passCanvas = document.createElement('canvas');
-  const zoomCanvas = document.createElement('canvas');
-  const zoomOut = document.createElement('canvas');
+  // Reused canvases (iPad Safari has a small total canvas memory limit)
+  const thumbCanvas = document.createElement('canvas'), sendCanvas = document.createElement('canvas');
+  const ctxOf = c => c.getContext('2d', { willReadFrequently: true });
   function sizeCanvas(c, w, h) {
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
-    if (c.width !== w) c.width = w;
-    if (c.height !== h) c.height = h;
-    return c;
-  }
-  const ctxOf = c => c.getContext('2d', { willReadFrequently: true });
-
-  function grabFrame() {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw || !vh) return null;
-
-    // The whole camera picture is on screen, so the box maps straight onto it
-    let sx = 0, sy = 0, sw = vw, sh = vh;
-    if (cropToggle.checked) {
-      sx = crop.x * vw; sy = crop.y * vh; sw = crop.w * vw; sh = crop.h * vh;
-    }
-
-    // First pass works on a picture at most 1600 px wide (small boxes are enlarged to 1000 px)
-    const k = Math.min(1600 / sw, Math.max(1, 1000 / sw));
-    const c = sizeCanvas(workCanvas, sw * k, sh * k);
-    const ctx = ctxOf(c);
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
-
-    // Greyscale + contrast stretch
-    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
-    let min = 255, max = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      d[i] = g;
-      if (g < min) min = g;
-      if (g > max) max = g;
-    }
-    const range = Math.max(1, max - min);
-    for (let i = 0; i < d.length; i += 4) {
-      const v = ((d[i] - min) / range) * 255;
-      d[i] = d[i + 1] = d[i + 2] = v;
-    }
-    ctx.putImageData(img, 0, 0);
-
-    // White margin so text touching the edge of the box is still read
-    const pad = Math.round(Math.min(c.height * 0.15, 120));
-    const out = sizeCanvas(passCanvas, c.width + pad * 2, c.height + pad * 2);
-    const octx = ctxOf(out);
-    octx.fillStyle = '#fff';
-    octx.fillRect(0, 0, out.width, out.height);
-    octx.drawImage(c, pad, pad);
-    return { canvas: out, map: { sx, sy, k, pad, vw, vh } };
+    if (c.width !== w) c.width = w; if (c.height !== h) c.height = h; return c;
   }
 
-  // ---------- second, close-up pass on the maths line ----------
-  const flat = (data, level) => {
-    if (data[level]) return data[level];
-    const out = [];
-    (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => {
-      if (level === 'lines') out.push(l);
-      else (l.words || []).forEach(w => {
-        if (level === 'words') out.push(w);
-        else (w.symbols || []).forEach(sy => out.push(sy));
-      });
-    })));
-    return out;
-  };
-  const median = a => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
-
-  function mathScore(t) {
-    const s = (t || '').trim();
-    if (!/\d/.test(s) || /[A-Za-z]{3,}/.test(s)) return 0;
-    let score = 0;
-    if (/=/.test(s)) score += 2;
-    if (/[+×x÷*\/−–—-]/.test(s)) score += 1;
-    return score;
-  }
-
-  // Find the maths on the first pass, including stacked numbers just above and below it (fractions)
-  function findMathRegion(data) {
-    const lines = flat(data, 'lines').filter(l => l.bbox && l.text && l.text.trim());
-    let best = null, bestScore = 0;
-    lines.forEach(l => {
-      const sc = mathScore(l.text);
-      const h = l.bbox.y1 - l.bbox.y0;
-      if (sc > bestScore || (sc === bestScore && sc > 0 && h > best.bbox.y1 - best.bbox.y0)) { best = l; bestScore = sc; }
-    });
-    if (!best) {
-      // No operator was read: stacked fractions often show up as rows of bare numbers.
-      // Take the largest number-only line (the question is usually the biggest text).
-      lines.forEach(l => {
-        const t = l.text.trim();
-        if (!/\d/.test(t) || /[A-Za-z]{2,}|:/.test(t)) return;
-        const h = l.bbox.y1 - l.bbox.y0;
-        if (!best || h > best.bbox.y1 - best.bbox.y0) best = l;
-      });
-      if (!best) return null;
-    }
-    const box = { ...best.bbox };
-    const heights = [best.bbox.y1 - best.bbox.y0];
-    const overlapsX = b => Math.min(b.x1, box.x1) - Math.max(b.x0, box.x0) > 0;
-    // Pull in number-only lines directly above / below (numerators and denominators)
-    let grew = true;
-    while (grew) {
-      grew = false;
-      lines.forEach(l => {
-        const b = l.bbox, h = b.y1 - b.y0, lh = median(heights);
-        if (b.y0 >= box.y0 && b.y1 <= box.y1) return;
-        if (!/\d/.test(l.text) || /[A-Za-z]{2,}/.test(l.text) || !overlapsX(b)) return;
-        const gap = b.y0 >= box.y1 ? b.y0 - box.y1 : box.y0 - b.y1;
-        if (gap < lh * 1.3) {
-          box.x0 = Math.min(box.x0, b.x0); box.x1 = Math.max(box.x1, b.x1);
-          box.y0 = Math.min(box.y0, b.y0); box.y1 = Math.max(box.y1, b.y1);
-          heights.push(h); grew = true;
-        }
-      });
-    }
-    return { box, textH: Math.min(...heights), rows: heights.length };
-  }
-
-  // Cut the maths out of the full-resolution camera picture, enlarge it and make it black on white
-  function zoomImage(region, map) {
-    const { box, textH } = region;
-    const toV = (x, y) => [map.sx + (x - map.pad) / map.k, map.sy + (y - map.pad) / map.k];
-    const hRaw = textH / map.k;
-    let [x0, y0] = toV(box.x0, box.y0), [x1, y1] = toV(box.x1, box.y1);
-    // Leave room around it; stacked maths gets extra width so the + and = beside it are included
-    const my = hRaw * 0.5, mx = hRaw * (region.rows > 1 ? 2 : 0.5);
-    x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my);
-    x1 = Math.min(map.vw, x1 + mx); y1 = Math.min(map.vh, y1 + my);
-    const w = x1 - x0, h = y1 - y0;
-    if (w < 4 || h < 4) return null;
-    const k2 = Math.max(0.5, Math.min(6, 80 / Math.max(hRaw, 1), 2400 / w));
-    const c = sizeCanvas(zoomCanvas, w * k2, h * k2);
-    const ctx = ctxOf(c);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(video, x0, y0, w, h, 0, 0, c.width, c.height);
-
-    // Greyscale, then Otsu threshold to pure black text on white
-    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data, hist = new Array(256).fill(0);
-    for (let i = 0; i < d.length; i += 4) {
-      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-      d[i] = g; hist[g]++;
-    }
-    const total = d.length / 4;
-    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
-    let sumB = 0, wB = 0, bestT = 128, bestVar = 0;
-    for (let t = 0; t < 256; t++) {
-      wB += hist[t]; if (!wB) continue;
-      const wF = total - wB; if (!wF) break;
-      sumB += t * hist[t];
-      const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) ** 2;
-      if (v > bestVar) { bestVar = v; bestT = t; }
-    }
-    let dark = 0;
-    for (let i = 0; i < d.length; i += 4) if (d[i] <= bestT) dark++;
-    const invert = dark > total / 2;          // light text on a dark screen
-    for (let i = 0; i < d.length; i += 4) {
-      let v = d[i] <= bestT ? 0 : 255;
-      if (invert) v = 255 - v;
-      d[i] = d[i + 1] = d[i + 2] = v;
-    }
-    ctx.putImageData(img, 0, 0);
-    const pad = 40;
-    const out = sizeCanvas(zoomOut, c.width + pad * 2, c.height + pad * 2);
-    const octx = ctxOf(out);
-    octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);
-    octx.drawImage(c, pad, pad);
-    return out;
-  }
-
-  // ---------- stacked fractions, read by shape ----------
-  // Text recognisers struggle with numbers stacked over a line, so fraction bars are found from the
-  // shapes in the black-and-white close-up, and each numerator / denominator is read on its own.
-  const pieceCanvas = document.createElement('canvas');
-
-  function components(ctx, W, H) {
-    const d = ctx.getImageData(0, 0, W, H).data;
-    const lab = new Uint8Array(W * H), comps = [], stack = [];
-    for (let i = 0; i < W * H; i++) {
-      if (lab[i] || d[i * 4] !== 0) continue;
-      let x0 = W, y0 = H, x1 = 0, y1 = 0, n = 0;
-      lab[i] = 1; stack.push(i);
-      while (stack.length) {
-        const p = stack.pop(), x = p % W, y = (p - x) / W;
-        n++;
-        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx, ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-          const q = ny * W + nx;
-          if (!lab[q] && d[q * 4] === 0) { lab[q] = 1; stack.push(q); }
-        }
-      }
-      comps.push({ x0, y0, x1: x1 + 1, y1: y1 + 1, n, w: x1 - x0 + 1, h: y1 - y0 + 1 });
-    }
-    return comps;
-  }
-  const unionBox = cs => {
-    const b = { x0: Math.min(...cs.map(c => c.x0)), y0: Math.min(...cs.map(c => c.y0)),
-                x1: Math.max(...cs.map(c => c.x1)), y1: Math.max(...cs.map(c => c.y1)) };
-    b.w = b.x1 - b.x0; b.h = b.y1 - b.y0; return b;
-  };
-
-  async function ocrPiece(w, box, psm, whitelist) {
-    const k = Math.max(0.5, Math.min(3, 70 / box.h));
-    const pad = 24;
-    const c = sizeCanvas(pieceCanvas, box.w * k + pad * 2, box.h * k + pad * 2);
-    const ctx = ctxOf(c);
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-    ctx.drawImage(zoomCanvas, box.x0, box.y0, box.w, box.h, pad, pad, box.w * k, box.h * k);
-    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
-    const r = await w.recognize(c);
-    return (r.data.text || '').replace(/\s+/g, '');
-  }
-
-  async function readByShapes(w) {
-    const W = zoomCanvas.width, H = zoomCanvas.height;
-    const comps = components(ctxOf(zoomCanvas), W, H).filter(c => c.n >= 20);
-    const isBar = c => c.w >= 3 * c.h && c.w >= 12;
-    const used = new Set(), parts = [];
-
-    // Fraction bars: a bar with something directly above and below it
-    comps.filter(isBar).sort((a, b) => b.w - a.w).forEach(b => {
-      if (used.has(b)) return;
-      const inX = c => { const xc = (c.x0 + c.x1) / 2; return xc >= b.x0 - b.w * 0.1 && xc <= b.x1 + b.w * 0.1; };
-      const reach = Math.max(b.w * 1.5, 40);
-      const A = comps.filter(c => !used.has(c) && !isBar(c) && inX(c) && c.y1 <= b.y0 + 1 && b.y0 - c.y1 < reach);
-      const B = comps.filter(c => !used.has(c) && !isBar(c) && inX(c) && c.y0 >= b.y1 - 1 && c.y0 - b.y1 < reach);
-      if (!A.length || !B.length) return;
-      const dot = g => g.length === 1 && g[0].w < b.w * 0.4 && g[0].h < b.w * 0.4;
-      [b, ...A, ...B].forEach(c => used.add(c));
-      if (dot(A) && dot(B)) parts.push({ x: (b.x0 + b.x1) / 2, s: '/' });                 // ÷ sign
-      else parts.push({ x: (b.x0 + b.x1) / 2, frac: true, num: unionBox(A), den: unionBox(B) });
-    });
-    // Only take over from normal reading when there's a fraction or a ÷ sign (often misread as +)
-    if (!parts.some(p => p.frac || p.s === '/')) return null;
-
-    // "=" is two bars stacked; a lone bar is a minus
-    const bars = comps.filter(c => isBar(c) && !used.has(c));
-    bars.forEach(b => {
-      if (used.has(b)) return;
-      const mate = bars.find(o => o !== b && !used.has(o) &&
-        Math.min(o.x1, b.x1) - Math.max(o.x0, b.x0) > 0.5 * Math.min(o.w, b.w) &&
-        Math.abs((o.y0 + o.y1) / 2 - (b.y0 + b.y1) / 2) < Math.max(b.w, o.w) * 0.8);
-      used.add(b);
-      if (mate) { used.add(mate); parts.push({ x: (b.x0 + b.x1) / 2, s: '=' }); }
-      else parts.push({ x: (b.x0 + b.x1) / 2, s: '-' });
-    });
-
-    // Everything else (+, ×, whole numbers) is grouped left to right and read
-    const rest = comps.filter(c => !used.has(c)).sort((a, b) => a.x0 - b.x0);
-    const mh = median(rest.map(c => c.h)) || 20;
-    const groups = [];
-    rest.forEach(c => {
-      const g = groups[groups.length - 1];
-      if (g && c.x0 - g[g.length - 1].x1 < mh * 0.35) g.push(c); else groups.push([c]);
-    });
-    for (const g of groups) {
-      const box = unionBox(g);
-      const txt = await ocrPiece(w, box, g.length === 1 ? Tesseract.PSM.SINGLE_CHAR : Tesseract.PSM.SINGLE_LINE,
-                                 '0123456789.+-×÷x*()');
-      if (txt) parts.push({ x: (box.x0 + box.x1) / 2, s: txt });
-    }
-    for (const p of parts.filter(p => p.frac)) {
-      const n = await ocrPiece(w, p.num, Tesseract.PSM.SINGLE_LINE, '0123456789.');
-      const d = await ocrPiece(w, p.den, Tesseract.PSM.SINGLE_LINE, '0123456789.');
-      if (!n || !d) return null;
-      p.s = `(${n}/${d})`;
-    }
-    return parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ');
-  }
-
-  // Rebuild the maths from where each symbol sits, so stacked fractions become (a/b)
-  function assembleMaths(data) {
-    const items = flat(data, 'symbols').filter(sy => sy.text && sy.text.trim() && sy.bbox).map(sy => ({
-      t: sy.text.trim(), x0: sy.bbox.x0, x1: sy.bbox.x1, y0: sy.bbox.y0, y1: sy.bbox.y1,
-      xc: (sy.bbox.x0 + sy.bbox.x1) / 2, yc: (sy.bbox.y0 + sy.bbox.y1) / 2
-    }));
-    if (!items.length) return cleanText(data.text);
-    const dh = median(items.filter(i => /\d/.test(i.t)).map(i => i.y1 - i.y0)) || median(items.map(i => i.y1 - i.y0));
-
-    // Group symbols into rows
-    items.sort((a, b) => a.yc - b.yc);
-    const rows = [];
-    items.forEach(it => {
-      const r = rows[rows.length - 1];
-      if (r && Math.abs(it.yc - r.yc) < dh * 0.6) { r.items.push(it); r.yc = r.items.reduce((s, i) => s + i.yc, 0) / r.items.length; }
-      else rows.push({ yc: it.yc, items: [it] });
-    });
-    rows.forEach(r => r.items.sort((a, b) => a.x0 - b.x0));
-    const rowText = r => {
-      let out = '', prev = null;
-      r.items.forEach(i => { if (prev && i.x0 - prev.x1 > dh * 0.35) out += ' '; out += i.t; prev = i; });
-      return out;
-    };
-    const numbers = r => {
-      const out = [];
-      r.items.filter(i => /^[\d.]$/.test(i.t)).forEach(i => {
-        const last = out[out.length - 1];
-        if (last && i.x0 - last.x1 < dh * 0.5) { last.t += i.t; last.x1 = i.x1; }
-        else out.push({ t: i.t, x0: i.x0, x1: i.x1 });
-      });
-      return out;
-    };
-
-    const mainIdx = rows.findIndex(r => r.items.some(i => i.t === '='));
-    if (rows.length < 3 || mainIdx <= 0 || mainIdx >= rows.length - 1) return rows.map(rowText).join('\n');
-
-    // Numerators in the row above, denominators in the row below
-    const tops = numbers(rows[mainIdx - 1]), bots = numbers(rows[mainIdx + 1]);
-    const fracs = [];
-    tops.forEach(tp => {
-      const tc = (tp.x0 + tp.x1) / 2;
-      let best = null, bd = Infinity;
-      bots.forEach(bt => {
-        if (bt.used) return;
-        const d = Math.abs((bt.x0 + bt.x1) / 2 - tc);
-        if (d < bd) { bd = d; best = bt; }
-      });
-      if (best && bd < dh * 1.5) {
-        best.used = true;
-        fracs.push({ x0: Math.min(tp.x0, best.x0), x1: Math.max(tp.x1, best.x1), s: `(${tp.t}/${best.t})` });
-      }
-    });
-    if (!fracs.length) return rows.map(rowText).join('\n');
-
-    // Main row: drop fraction bars and misreads sitting inside a fraction column
-    const inFrac = i => fracs.some(f => i.xc > f.x0 - dh * 0.3 && i.xc < f.x1 + dh * 0.3);
-    const parts = fracs.map(f => ({ x: (f.x0 + f.x1) / 2, s: f.s }));
-    rows[mainIdx].items.forEach(i => {
-      if (/^[—–_]$/.test(i.t)) return;
-      if (inFrac(i) && /^[\d.\-]$/.test(i.t)) return;
-      parts.push({ x: i.xc, s: i.t });
-    });
-    parts.sort((a, b) => a.x - b.x);
-    // Join neighbouring digits back into numbers
-    let expr = '';
-    parts.forEach((p, n) => {
-      const prev = parts[n - 1];
-      expr += (prev && /^[\d.]$/.test(p.s) && /[\d.]$/.test(prev.s)) ? p.s : (n ? ' ' : '') + p.s;
-    });
-    return expr;
-  }
-
-  // ---------- scan ----------
-  async function scan({ fromLive = false } = {}) {
-    if (busy || !stream) return;
-    const frameData = grabFrame();
-    if (!frameData) return;
-    busy = true;
-    if (!fromLive) { scanBtn.disabled = true; showStatus('Reading text…', 0); }
-    try {
-      const w = await getWorker();
-      await w.setParameters({
-        tessedit_pageseg_mode: Tesseract.PSM.AUTO,
-        tessedit_char_whitelist:
-          modeSel.value === 'digits' ? '0123456789.,-+/:%£$€' :
-          modeSel.value === 'maths'  ? '0123456789+-=xyzabnXY×÷*/().^²³√π?,: ' : ''
-      });
-      const { data } = await w.recognize(frameData.canvas, {}, { text: true, blocks: true });
-      const text = cleanText(data.text);
-      if (DEBUG) console.log('[pass1]', JSON.stringify(flat(data, 'lines').map(l => [l.text.trim(), l.bbox.y0, l.bbox.y1])));
-      let eqs = window.EquationSolver ? EquationSolver.findEquations(text) : [];
-
-      // Close-up second read of the maths line: fixes lost decimal points and stacked fractions
-      const region = modeSel.value !== 'digits' && findMathRegion(data);
-      const zoomed = region && zoomImage(region, frameData.map);
-      if (zoomed) {
-        let expr = await readByShapes(w);
-        let r2 = { data: { text: '' } };
-        if (!expr) {
-          await w.setParameters({
-            tessedit_pageseg_mode: region.rows > 1 ? Tesseract.PSM.SINGLE_BLOCK : Tesseract.PSM.SINGLE_LINE,
-            tessedit_char_whitelist: '0123456789+-=×÷*/().x—–_ '
-          });
-          r2 = await w.recognize(zoomed, {}, { text: true, blocks: true });
-          expr = region.rows > 1 ? assembleMaths(r2.data) : cleanText(r2.data.text);
-        }
-        if (DEBUG) window.__zoom = zoomed.toDataURL('image/png');
-        if (DEBUG) console.log('[pass2]', JSON.stringify({ rows: region.rows, raw: r2.data.text, expr }));
-        const eqs2 = EquationSolver.findEquations(expr);
-        if (eqs2.length) eqs = eqs2;
-      }
-      if (fromLive) {
-        // Short maths lines often get a low confidence score, so equations aren't gated on it
-        if (text && (data.confidence > 50 || eqs.length) && text !== lastLiveText) {
-          lastLiveText = text;
-          setResult(text, data.confidence, eqs);
-        }
-        updateEquations(eqs);
-      } else {
-        setResult(text, data.confidence, eqs);
-        updateEquations(eqs, true);
-        if (!text) conf.textContent = 'No text found — try moving closer or adding light';
-      }
-    } catch (err) {
-      showStatus('Error: ' + err.message);
-    } finally {
-      busy = false;
-      if (!fromLive) { scanBtn.disabled = false; hideStatus(); }
-    }
-  }
-
-  function cleanText(t) {
-    return (t || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  }
-
-  // Read the answer out (when "Read answers aloud" is ticked)
-  function speakAnswer(e) {
-    if (!e || !gem.speak || !window.speechSynthesis) return;
-    let a = String(e.answer || '');
-    if (/^✓/.test(a)) a = 'correct';
-    a = a.replace(/(\d+\.\d{3})\d+/g, '$1').replace(/^✗ not quite — /, 'not quite, ').replace(/\(≈\s*([^)]*)\)/, ', about $1')
-         .replace(/[−-]/g, ' minus ').replace(/[\/⁄]/g, ' over ').replace(/×/g, ' times ').replace(/\s+/g, ' ');
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(a);
-    u.rate = 1.05;
-    speechSynthesis.speak(u);
-  }
-
-  // Show solved equations; only refresh (and buzz) when a new one appears
-  function updateEquations(eqs, force) {
-    const key = eqs.map(e => e.input).join('|');
-    if (!eqs.length) {
-      if (force) { lastEqKey = ''; $('eqList').innerHTML = '<p class="empty">No equation found in that scan.</p>'; }
-      return;   // in live mode keep the last answer on screen
-    }
-    if (key === lastEqKey && !force) return;
-    lastEqKey = key;
-    const list = $('eqList');
-    list.innerHTML = '';
-    eqs.forEach(e => {
-      const div = document.createElement('div');
-      div.className = 'eq new';
-      const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
-      const a = document.createElement('div');
-      a.className = 'a' + (/^✗|no |not /.test(e.answer) ? ' bad' : '');
-      a.textContent = e.kind === 'arithmetic' ? '= ' + e.answer : e.answer;
-      div.append(q, a);
-      list.append(div);
-    });
-    $('eqStatus').textContent = 'updated ' + new Date().toLocaleTimeString();
-    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
-    speakAnswer(eqs[0]);
-  }
-
-  function setResult(text, confidence, eqs = []) {
-    output.value = text;
-    output.scrollTop = 0;
-    conf.textContent = text ? `Confidence ${Math.round(confidence)}%` : '';
-    if (text) {
-      if (navigator.vibrate) navigator.vibrate(30);
-      const solved = eqs.map(e => `${e.input}  →  ${e.answer}`).join('\n');
-      history.unshift({ text: solved ? text + '\n\n' + solved : text, time: new Date() });
-      if (history.length > 10) history.pop();
-      renderHistory();
-    }
-  }
-
-  function renderHistory() {
-    const ul = $('history');
-    ul.innerHTML = '';
-    history.forEach(h => {
-      const li = document.createElement('li');
-      const s = document.createElement('small');
-      s.textContent = h.time.toLocaleTimeString();
-      li.append(s, document.createTextNode(h.text));
-      li.onclick = () => { output.value = h.text; };
-      ul.append(li);
-    });
-    $('historySection').hidden = history.length === 0;
-  }
-
-  // ---------- live mode ----------
-  function setLive(on) {
-    live = on;
-    liveBtn.textContent = 'Auto-scan: ' + (on ? 'on' : 'off');
-    liveBtn.classList.toggle('on', on);
-    clearTimeout(liveTimer);
-    if (on) {
-      lastLiveText = '';
-      statusEl.style.display = 'block';
-      statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 1 s — hold text inside the box';
-      progress.style.width = '0%';
-      const loop = async () => {
-        if (!live) return;
-        await checkCamera();
-        if (!live) return;
-        await scan({ fromLive: true });
-        statusText.innerHTML = '<span class="dot"></span>Auto-scanning every 1 s · last scan ' +
-          new Date().toLocaleTimeString();
-        if (live) liveTimer = setTimeout(loop, AUTO_SCAN_MS);
-      };
-      liveTimer = setTimeout(loop, 300);
-    } else if (!busy) {
-      hideStatus();
-    }
-  }
-
-  // ---------- events ----------
-  startBtn.onclick = () => stream ? stopCamera() : startCamera();
-  scanBtn.onclick = () => scan();
-  liveBtn.onclick = () => setLive(!live);
-  flipBtn.onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
-  cropToggle.onchange = () => { frame.classList.toggle('on', cropToggle.checked && !!stream); lastLiveText = ''; };
-  $('resetBox').onclick = () => { crop = { ...DEFAULT_CROP }; saveCrop(); layoutFrame(); lastLiveText = ''; };
-  $('copyBtn').onclick = async () => {
-    try { await navigator.clipboard.writeText(output.value); flash($('copyBtn'), 'Copied'); }
-    catch { output.select(); document.execCommand('copy'); flash($('copyBtn'), 'Copied'); }
-  };
-  $('shareBtn').onclick = async () => {
-    if (navigator.share && output.value) { try { await navigator.share({ text: output.value }); } catch {} }
-    else flash($('shareBtn'), output.value ? 'Not supported' : 'Nothing yet');
-  };
-  $('clearBtn').onclick = () => { output.value = ''; conf.textContent = ''; };
-  function flash(btn, msg) { const o = btn.textContent; btn.textContent = msg; setTimeout(() => btn.textContent = o, 1200); }
-
-  // =====================================================================
-  //  Gemini auto-answer: watches the camera, and when a new question appears
-  //  and the picture settles, sends it to Gemini by itself. No taps needed.
-  // =====================================================================
-  const store = {
-    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
-  };
-  const gem = {
-    key: store.get('gemKey') || '',
-    // Flash-Lite is Google's fastest model; the app does the arithmetic itself, so Gemini only reads the question
-    model: store.get('gemModelFast') || 'gemini-flash-lite-latest',
-    on: store.get('gemOn') !== '0',            // on unless switched off
-    speak: store.get('gemSpeak') !== '0',      // on unless switched off
-    noThinkingCfg: store.get('gemNoThinkCfg') === '1',
-    timer: null, busy: false, prevThumb: null, sentThumb: null, abort: null, sentAt: 0, count: 0,
-    lastQuestion: '', backoffUntil: 0, running: false
-  };
-  const gemStatus = t => { $('gemStatus').textContent = t; };
-  const thumbCanvas = document.createElement('canvas');
-  const sendCanvas = document.createElement('canvas');
-
-  // Area being watched: the box if it's on, otherwise the whole picture
-  function watchArea() {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (cropToggle.checked) return [crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh];
-    return [0, 0, vw, vh];
-  }
-
-  // A tiny greyscale copy of the picture, used to notice when something new appears
+  // Tiny greyscale copy of the picture, used to notice when a new question appears
   function thumb() {
     if (!video.videoWidth) return null;
-    const [sx, sy, sw, sh] = watchArea();
     const c = sizeCanvas(thumbCanvas, 64, 48), ctx = ctxOf(c);
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, 64, 48);
+    ctx.drawImage(video, 0, 0, 64, 48);
     const d = ctx.getImageData(0, 0, 64, 48).data, g = new Uint8Array(64 * 48);
     let sum = 0;
     for (let i = 0; i < g.length; i++) { g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; sum += g[i]; }
-    const mean = sum / g.length;                          // ignore overall brightness changes
+    const mean = sum / g.length;
     for (let i = 0; i < g.length; i++) g[i] = Math.max(0, Math.min(255, g[i] - mean + 128));
     return g;
   }
@@ -1026,211 +264,252 @@
     for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 28) n++;
     return n / a.length;
   }
-
-  // Small, quick-to-upload picture (questions are big text, so 1024 px is plenty)
+  // Small, quick-to-upload picture of the whole camera view
   function snapshotJpeg() {
-    const [sx, sy, sw, sh] = watchArea();
-    const k = Math.min(1, 1024 / sw);
-    const c = sizeCanvas(sendCanvas, sw * k, sh * k);
-    ctxOf(c).drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const vw = video.videoWidth, vh = video.videoHeight, k = Math.min(1, 1024 / vw);
+    const c = sizeCanvas(sendCanvas, vw * k, vh * k);
+    ctxOf(c).drawImage(video, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.7).split(',')[1];
   }
 
+  // =====================================================================
+  //  Gemini
+  // =====================================================================
+  const gem = {
+    key: store.get('gemKey') || '',
+    on: store.get('gemOn') !== '0',
+    speak: store.get('gemSpeak') !== '0',
+    noThinkingCfg: store.get('gemNoThinkCfg') === '1',
+    models: JSON.parse(store.get('gemModels') || 'null') || ['gemini-flash-lite-latest', 'gemini-flash-latest'],
+    cooldown: {},            // model -> time it can be used again
+    sent: {},                // model -> recent request times (to stay under the per-minute limit)
+    running: false, timer: null, busy: false, abort: null,
+    prevThumb: null, stableCount: 0, sentThumb: null, sentAt: 0, count: 0, lastExpr: '', waitUntil: 0
+  };
+  const PER_MINUTE = 14;     // free tier allows 15 a minute per model; keep one spare
+  const gemStatus = t => { $('gemStatus').textContent = t; };
+  const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
+  const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission|denied|referer|referrer|not enabled|disabled/i.test(msg);
+
   const GEM_PROMPT = 'Read the main maths question in this photo (the largest one). Do not explain. ' +
     'Reply with JSON only: {"expr": the question as a plain calculator expression using + - * / ^ ( ) and decimals ' +
-    '(fractions as (a/b), ÷ as /, × as *, percentages as e.g. 20%*190 for "20% of 190"; an equation with an unknown keeps its = sign, e.g. 3*x+4=19), ' +
+    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation with an unknown keeps its = sign, e.g. 3*x+4=19), ' +
     '"answer": the answer}. If no maths question is visible reply {"expr":"","answer":""}.';
-
-  const showGemError = msg => { const el = $('gemError'); el.hidden = !msg; el.textContent = msg ? 'Gemini said: ' + msg : ''; };
-  const isKeyError = msg => /api key|api_key|key not valid|invalid key|unauthori[sz]ed|permission|denied|referer|referrer|billing|not enabled|disabled/i.test(msg);
 
   async function geminiCall(model, b64, signal) {
     const generationConfig = { temperature: 0, maxOutputTokens: 120 };
     if (!gem.simple) generationConfig.responseMimeType = 'application/json';
-    if (!gem.simple && !gem.noThinkingCfg) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no "thinking" = much faster
+    if (!gem.simple && !gem.noThinkingCfg) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no "thinking" = faster
     const parts = [{ text: GEM_PROMPT }];
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+    (gem.sent[model] = gem.sent[model] || []).push(Date.now());
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gem.key },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig
-      })
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig })
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = (body.error && body.error.message) || ('HTTP ' + res.status);
-      if (res.status === 400 && /thinking/i.test(msg) && !gem.noThinkingCfg) {      // model doesn't take that setting
-        gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1');
-        return geminiCall(model, b64, signal);
+      if (res.status === 400 && /thinking/i.test(msg) && !gem.noThinkingCfg) {
+        gem.noThinkingCfg = true; store.set('gemNoThinkCfg', '1'); return geminiCall(model, b64, signal);
       }
       if (res.status === 400 && !gem.simple && !isKeyError(msg) && !/not found|model/i.test(msg)) {
-        gem.simple = true;                                   // retry with the plainest possible request
-        return geminiCall(model, b64, signal);
+        gem.simple = true; return geminiCall(model, b64, signal);
       }
-      const e = new Error(msg); e.status = res.status; throw e;
+      const e = new Error(msg); e.status = res.status;
+      const m = msg.match(/retry in ([\d.]+)\s*s/i); e.retryMs = m ? Math.ceil(parseFloat(m[1]) * 1000) : 30000;
+      throw e;
     }
     const text = ((body.candidates || [])[0]?.content?.parts || []).map(p => p.text || '').join('');
     const m = text.match(/\{[\s\S]*\}/);
     try { return JSON.parse(m ? m[0] : '{}'); } catch (e) { return { expr: '', answer: text.trim() }; }
   }
 
-  // If the model name isn't available, ask Google which models this key can use: newest Flash-Lite, else Flash
-  async function pickModel() {
+  // Ask Google which models this key can use: newest Flash-Lite first, then Flash (each has its own free allowance)
+  async function loadModels() {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': gem.key } });
-    const body = await res.json();
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error((body.error && body.error.message) || 'HTTP ' + res.status), { status: res.status });
     const all = (body.models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => m.name.replace('models/', ''))
       .filter(n => /flash/.test(n) && !/tts|image|live|audio|embed|thinking|exp|preview/.test(n));
     const ver = n => (n.match(/\d+(\.\d+)?/) || ['0'])[0] * 1;
     const byVer = a => a.sort((x, y) => ver(y) - ver(x));
-    const names = [...byVer(all.filter(n => /lite/.test(n))), ...byVer(all.filter(n => !/lite/.test(n)))];
-    if (!names.length) throw new Error('No Gemini Flash model is available for this key');
-    gem.model = names[0];
-    store.set('gemModelFast', gem.model);
-    return gem.model;
+    const list = [...byVer(all.filter(n => /lite/.test(n))), ...byVer(all.filter(n => !/lite/.test(n)))].slice(0, 6);
+    if (list.length) { gem.models = list; store.set('gemModels', JSON.stringify(list)); }
+    return gem.models;
   }
 
-  async function askGemini(t) {
-    if (gem.abort) gem.abort.abort();                       // a newer question replaces one still in flight
-    const ctrl = new AbortController();
-    gem.abort = ctrl;
-    gem.busy = true;
-    gem.sentThumb = t;
-    gem.sentAt = performance.now();
-    gem.count++;
-    const n = gem.count;
-    gemStatus(`sending #${n}…`);
-    statusText.innerHTML = `<span class="dot"></span>Sending question #${n} to Gemini…`;
-    const b64 = snapshotJpeg();
-    try {
-      let out;
-      try { out = await geminiCall(gem.model, b64, ctrl.signal); }
-      catch (e) {
-        if (e.name === 'AbortError') return;
-        if (e.status === 404 || /not found|not supported|model/i.test(e.message)) out = await geminiCall(await pickModel(), b64, ctrl.signal);
-        else throw e;
+  // The first model that isn't cooling down and is under its per-minute budget
+  function pickModel() {
+    const t = Date.now();
+    for (const m of gem.models) {
+      if ((gem.cooldown[m] || 0) > t) continue;
+      const recent = (gem.sent[m] || []).filter(x => t - x < 60000);
+      gem.sent[m] = recent;
+      if (recent.length < PER_MINUTE) return m;
+    }
+    return null;
+  }
+  function nextFreeIn() {
+    const t = Date.now();
+    return Math.max(0, Math.min(...gem.models.map(m => {
+      const recent = (gem.sent[m] || []).filter(x => t - x < 60000);
+      const budgetFree = recent.length < PER_MINUTE ? t : recent[0] + 60000;
+      return Math.max(gem.cooldown[m] || 0, budgetFree);
+    })) - t);
+  }
+
+  // Send the picture, moving to the next model when one is used up or unavailable
+  async function callWithFallback(b64, signal) {
+    for (let attempt = 0; attempt < gem.models.length + 1; attempt++) {
+      const model = pickModel();
+      if (!model) { const e = new Error('All free Gemini allowances used for this minute'); e.status = 429; e.retryMs = nextFreeIn(); throw e; }
+      try {
+        const out = await geminiCall(model, b64, signal);
+        return { out, model };
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        if (e.status === 429) { gem.cooldown[model] = Date.now() + (e.retryMs || 30000); continue; }
+        if (e.status === 404 || /not found|not supported/i.test(e.message)) {
+          gem.cooldown[model] = Date.now() + 3600e3;
+          if (attempt === 0) { try { await loadModels(); } catch (_) {} }
+          continue;
+        }
+        throw e;
       }
-      if (gem.abort !== ctrl) return;                       // superseded
+    }
+    const e = new Error('No Gemini model available right now'); e.status = 429; e.retryMs = nextFreeIn(); throw e;
+  }
+
+  async function ask(t, forced) {
+    if (!gem.key) { gemStatus('add your key'); $('gemKey').focus(); return; }
+    if (gem.abort) gem.abort.abort();                         // a newer picture replaces one still in flight
+    const ctrl = new AbortController();
+    gem.abort = ctrl; gem.busy = true; gem.sentThumb = t; gem.sentAt = now();
+    const n = ++gem.count;
+    setStatus(`Sending question #${n} to Gemini…`, 'busy');
+    gemStatus(`sending #${n}…`);
+    try {
+      const { out, model } = await callWithFallback(snapshotJpeg(), ctrl.signal);
+      if (gem.abort !== ctrl) return;
       showGemError('');
-      const secs = ((performance.now() - gem.sentAt) / 1000).toFixed(1);
+      const secs = ((now() - gem.sentAt) / 1000).toFixed(1);
       const expr = String(out.expr || '').trim(), gAns = String(out.answer || '').trim();
-      if (!expr && !gAns) { gemStatus(`#${n}: no question in view (${secs} s)`); statusText.innerHTML = '<span class="dot"></span>Watching — no question in view'; return; }
+      if (!expr && !gAns) { gemStatus(`#${n}: no question in view`); setStatus('Watching — no question in view', 'on'); return; }
       const norm = x => x.toLowerCase().replace(/\s+/g, '');
-      if (norm(expr) === norm(gem.lastQuestion)) { gemStatus(`#${n}: same question (${secs} s)`); statusText.innerHTML = '<span class="dot"></span>Watching for the next question'; return; }
-      gem.lastQuestion = expr;
-      // Work the answer out on the device (exact and instant); fall back to Gemini's answer
-      let e = null;
-      if (expr && window.EquationSolver) e = EquationSolver.analyse(/=/.test(expr) ? expr : expr + ' =');
-      if (!e) e = { input: expr || 'Question', kind: 'gemini', answer: gAns };
-      updateEquations([e], true);
-      history.unshift({ text: `${e.input}  →  ${e.answer}   (${secs} s)`, time: new Date() });
-      if (history.length > 10) history.pop();
-      renderHistory();
+      if (!forced && norm(expr) === norm(gem.lastExpr)) { gemStatus(`#${n}: same question`); setStatus('Watching for the next question', 'on'); return; }
+      gem.lastExpr = expr;
+      // Work the answer out on the device from Gemini's reading (exact); fall back to Gemini's own answer
+      const e = (window.EquationSolver && EquationSolver.solveExpr(expr)) || { input: expr || 'Question', kind: 'gemini', answer: gAns };
+      showAnswer(e, secs, model);
       gemStatus(`#${n} answered in ${secs} s`);
-      statusText.innerHTML = `<span class="dot"></span>Answered #${n} in ${secs} s · watching for the next question`;
+      setStatus(`Answered #${n} in ${secs} s — watching for the next question`, gem.running ? 'on' : '');
     } catch (e) {
       if (e.name === 'AbortError') return;
-      showGemError(e.message);
-      if (e.status === 429) { gem.backoffUntil = performance.now() + 10000; gemStatus('rate limit · waiting 10 s'); }
-      else if (isKeyError(e.message) || e.status === 401 || e.status === 403) { gemStatus('key problem — see message'); stopGemini(); }
-      else { gem.backoffUntil = performance.now() + 1500; gemStatus('error — retrying'); }
-      gem.sentThumb = null;                                      // try this question again
+      gem.sentThumb = null;                                   // try this question again
+      if (e.status === 429) {
+        gem.waitUntil = now() + (e.retryMs || 5000);
+        const s = Math.ceil((e.retryMs || 5000) / 1000);
+        gemStatus(`free limit reached · ${s} s`);
+        setStatus(`Gemini's free limit is used up — carrying on in ${s} s`, 'busy');
+      } else if (isKeyError(e.message) || e.status === 401 || e.status === 403) {
+        showGemError(e.message); gemStatus('key problem — see message'); setStatus('Gemini key problem — see the Gemini panel'); stopWatching();
+      } else {
+        showGemError(e.message); gem.waitUntil = now() + 1500; gemStatus('error — retrying');
+      }
     } finally {
       if (gem.abort === ctrl) { gem.busy = false; gem.abort = null; }
     }
   }
 
+  function showAnswer(e, secs, model) {
+    const body = $('answerBody');
+    body.innerHTML = '';
+    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.input;
+    const a = document.createElement('div'); a.className = 'a' + (/^✗|^no /.test(e.answer) ? ' bad' : '');
+    a.textContent = e.kind === 'arithmetic' ? e.answer : e.answer;
+    const t = document.createElement('div'); t.className = 't'; t.textContent = `${secs} s · ${model}`;
+    body.append(q, a, t);
+    $('answerPanel').classList.remove('new'); void $('answerPanel').offsetWidth; $('answerPanel').classList.add('new');
+    $('answerMeta').textContent = new Date().toLocaleTimeString();
+    if (navigator.vibrate) navigator.vibrate(40);
+    speak(e.answer);
+    const li = document.createElement('li');
+    li.innerHTML = `${new Date().toLocaleTimeString()}  `;
+    const b = document.createElement('b'); b.textContent = `${e.input} ${e.answer}`;
+    li.append(b, document.createTextNode(`  (${secs} s)`));
+    $('history').prepend(li);
+    while ($('history').children.length > 12) $('history').lastChild.remove();
+    $('historyPanel').hidden = false;
+  }
+
+  function speak(answer) {
+    if (!gem.speak || !window.speechSynthesis) return;
+    let a = String(answer || '');
+    if (/^✓/.test(a)) a = 'correct';
+    a = a.replace(/(\d+\.\d{3})\d+/g, '$1').replace(/^✗ not quite — /, 'not quite, ').replace(/\(≈\s*([^)]*)\)/, ', about $1')
+         .replace(/[−-]/g, ' minus ').replace(/[\/⁄]/g, ' over ').replace(/×/g, ' times ').replace(/\s+/g, ' ');
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(a); u.rate = 1.05;
+    speechSynthesis.speak(u);
+    u.onend = () => { if (silentAudio && silentAudio.paused && stream) silentAudio.play().catch(() => {}); };
+  }
+
   // Every 0.3 s: has the picture settled on something new since the last question sent?
-  async function geminiTick() {
+  // A new question changes ~4-5% of this preview; a steady hand under 1%.
+  async function tick() {
     if (!gem.running) return;
     await checkCamera();
     const t = thumb();
-    if (t && performance.now() > gem.backoffUntil) {
-      // Settled = little movement since the last look; new = clearly different from what was last sent.
-      // A new question changes ~4-5% of this preview, a steady hand under 1%.
-      const stable = gem.prevThumb && changed(t, gem.prevThumb) < 0.02;
-      const isNew = changed(t, gem.sentThumb) > 0.025;
-      if (stable && isNew) askGemini(t);                    // also replaces a request for an older picture
-      else if (gem.busy) gemStatus(`sending #${gem.count}… ${((performance.now() - gem.sentAt) / 1000).toFixed(1)} s`);
+    if (t) {
+      gem.stableCount = (gem.prevThumb && changed(t, gem.prevThumb) < 0.015) ? gem.stableCount + 1 : 0;
+      const settled = gem.stableCount >= 2;                     // steady for ~0.6 s
+      const isNew = changed(t, gem.sentThumb) > 0.03;
+      if (now() < gem.waitUntil) {
+        if (gem.busy === false) setStatus(`Gemini's free limit is used up — carrying on in ${Math.ceil((gem.waitUntil - now()) / 1000)} s`, 'busy');
+      } else if (settled && isNew) {
+        ask(t);
+      } else if (gem.busy) {
+        gemStatus(`sending #${gem.count}… ${((now() - gem.sentAt) / 1000).toFixed(1)} s`);
+      }
     }
     gem.prevThumb = t;
-    gem.timer = setTimeout(geminiTick, 300);
+    gem.timer = setTimeout(tick, 300);
   }
-
-  function startGemini() {
-    if (!gem.key) { gemStatus('add your key'); $('gemKey').focus(); return; }
-    setLive(false);
-    stopGemini();
-    gem.running = true; gem.prevThumb = null; gem.sentThumb = null; gem.lastQuestion = '';
-    statusEl.style.display = 'block';
-    statusText.innerHTML = '<span class="dot"></span>Gemini is watching — point the camera at a question';
-    progress.style.width = '0%';
+  function startWatching() {
+    if (!gem.key) { setStatus('Add your Gemini key to start'); gemStatus('add your key'); return; }
+    stopWatching();
+    gem.running = true; gem.prevThumb = null; gem.sentThumb = null; gem.stableCount = 0; gem.lastExpr = '';
+    setStatus('Watching — point the camera at a question', 'on');
     gemStatus('watching');
-    geminiTick();
+    tick();
   }
-  function stopGemini() {
+  function stopWatching() {
     gem.running = false;
     clearTimeout(gem.timer);
     if (gem.abort) { gem.abort.abort(); gem.abort = null; gem.busy = false; }
-    if (!gem.on) gemStatus(gem.key ? 'off' : 'add your key');
   }
 
-  // ---------- Gemini panel controls ----------
-  $('gemKey').value = gem.key;
-  $('gemOn').checked = gem.on;
-  $('gemSpeak').checked = gem.speak;
-  gemStatus(gem.key ? (gem.on ? 'starts with the camera' : 'off') : 'add your key');
-  $('gemSave').onclick = async () => {
-    gem.key = $('gemKey').value.replace(/\s+/g, '');      // drop spaces / line breaks picked up when pasting
-    $('gemKey').value = gem.key;
-    store.set('gemKey', gem.key);
-    unlockAudio();
-    if (!gem.key) { gemStatus('add your key'); return; }
-    gemStatus('testing key…'); showGemError('');
-    const t0 = performance.now();
-    try {
-      let out;
-      try { out = await geminiCall(gem.model, null); }
-      catch (e) { if (e.status === 404 || /not found|not supported|model/i.test(e.message)) out = await geminiCall(await pickModel(), null); else throw e; }
-      gemStatus(`key works ✓ (${gem.model}, ${((performance.now() - t0) / 1000).toFixed(1)} s)`);
-      if (gem.on && stream) startGemini();
-    } catch (e) {
-      gemStatus('key problem — see message');
-      showGemError(e.message);
-    }
-  };
-  $('gemOn').onchange = () => {
-    gem.on = $('gemOn').checked;
-    store.set('gemOn', gem.on ? '1' : '0');
-    if (!stream) { gemStatus(gem.on ? 'starts with the camera' : 'off'); return; }
-    if (gem.on) startGemini();
-    else { stopGemini(); getWorker().then(() => { if (stream) setLive(true); }); }
-  };
-  $('gemSpeak').onchange = () => {
-    gem.speak = $('gemSpeak').checked;
-    store.set('gemSpeak', gem.speak ? '1' : '0');
-    if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('Answers will be read aloud'));
-  };
-  // ---------- earphone button: play/pause sends the current picture to Gemini ----------
-  // Safari only passes earphone buttons to a page that is playing audio, so a silent sound loops quietly.
+  // =====================================================================
+  //  Earphone button (play/pause) and sound unlocking
+  // =====================================================================
   let silentAudio = null;
   function silentWavUrl() {
     const rate = 8000, n = rate, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-    const w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
     w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     w(36, 'data'); v.setUint32(40, n * 2, true);
     return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
-  function earphoneAsk() {
-    if (!stream || !gem.key) return;
-    if (!gem.running) startGemini();
+  function askNow() {
+    if (!stream) return;
     const t = thumb();
-    if (t) { gem.lastQuestion = ''; askGemini(t); }       // ask now, and answer even if it looks like the last one
+    if (t) ask(t, true);                                      // answer even if it's the same question
     if (silentAudio && silentAudio.paused) silentAudio.play().catch(() => {});
   }
   function unlockAudio() {
@@ -1239,32 +518,60 @@
     if (!silentAudio) {
       silentAudio = new Audio(silentWavUrl());
       silentAudio.loop = true;
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: 'Camera scanner', artist: 'Press play/pause to ask Gemini' });
-      } catch (e) {}
-      ['play', 'pause', 'nexttrack', 'previoustrack'].forEach(a => {
-        try { navigator.mediaSession.setActionHandler(a, earphoneAsk); } catch (e) {}
-      });
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Camera scanner', artist: 'Press play/pause to ask Gemini' }); } catch (e) {}
+      ['play', 'pause', 'nexttrack', 'previoustrack'].forEach(a => { try { navigator.mediaSession.setActionHandler(a, askNow); } catch (e) {} });
     }
     silentAudio.play().catch(() => {});
   }
-  // iPad only allows sound after a tap, so speech and the earphone button are unlocked when the camera is started
-  startBtn.addEventListener('click', unlockAudio);
-  liveBtn.addEventListener('click', () => { if (live && gem.running) stopGemini(); });
-  $('placeholder').addEventListener('click', () => { if (!stream) startBtn.click(); });
-  $('placeholder').style.cursor = 'pointer';
 
-  let wasLive = false, wasGem = false;
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { wasLive = live; wasGem = gem.running; setLive(false); stopGemini(); return; }
-    if (stream) {
-      const t = stream.getVideoTracks()[0];
-      if (!t || t.readyState === 'ended') startCamera();      // iPad stops the camera in the background
-      else {
-        video.play().catch(() => {});
-        if (wasGem) startGemini(); else if (wasLive) setLive(true);
-      }
+  // =====================================================================
+  //  Controls
+  // =====================================================================
+  $('gemKey').value = gem.key;
+  $('gemOn').checked = gem.on;
+  $('gemSpeak').checked = gem.speak;
+  gemStatus(gem.key ? 'ready' : 'add your key');
+
+  startBtn.onclick = () => { if (stream) stopCamera(); else { unlockAudio(); startCamera(); } };
+  $('placeholder').onclick = () => { if (!stream) startBtn.click(); };
+  askBtn.onclick = askNow;
+  flipBtn.onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+
+  $('gemSave').onclick = async () => {
+    gem.key = $('gemKey').value.replace(/\s+/g, '');
+    $('gemKey').value = gem.key;
+    store.set('gemKey', gem.key);
+    unlockAudio();
+    if (!gem.key) { gemStatus('add your key'); return; }
+    gemStatus('testing key…'); showGemError('');
+    const t0 = now();
+    try {
+      await loadModels();
+      const { model } = await callWithFallback(null);
+      gemStatus(`key works ✓ (${model}, ${((now() - t0) / 1000).toFixed(1)} s)`);
+      if (gem.on && stream) startWatching();
+    } catch (e) {
+      if (e.status === 429) { gemStatus('key works ✓ (free limit busy for a moment)'); if (gem.on && stream) startWatching(); }
+      else { gemStatus('key problem — see message'); showGemError(e.message); }
     }
+  };
+  $('gemOn').onchange = () => {
+    gem.on = $('gemOn').checked; store.set('gemOn', gem.on ? '1' : '0');
+    if (!stream) return;
+    if (gem.on) startWatching(); else { stopWatching(); setStatus('Auto-answer off — use Ask now or the earphone button'); }
+  };
+  $('gemSpeak').onchange = () => {
+    gem.speak = $('gemSpeak').checked; store.set('gemSpeak', gem.speak ? '1' : '0');
+    if (gem.speak && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('Answers will be read aloud'));
+  };
+
+  let wasRunning = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { wasRunning = gem.running; stopWatching(); return; }
+    if (!stream) return;
+    const t = stream.getVideoTracks()[0];
+    if (!t || t.readyState === 'ended') startCamera();
+    else { video.play().catch(() => {}); if (wasRunning) startWatching(); }
   });
 })();
 </script>
