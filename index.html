@@ -97,10 +97,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797725047"></script>
+<script src="game.js?v=1797726159"></script>
 <script>
 (() => {
-  const VERSION = '1797725047';
+  const VERSION = '1797726159';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -119,6 +119,7 @@
     } catch (e) {}
   }
   checkForUpdate(); setInterval(checkForUpdate, 60000);
+  setTimeout(() => { try { window.Game.warm && window.Game.warm(); } catch (e) {} }, 2000);   // pre-work the Higher or Lower target table
 
   // ---------- camera ----------
   let stream = null, lastFrame = 0, watchdog = null;
@@ -200,6 +201,8 @@
     '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and every card already turned before it as 1–13 ' +
     '(A=1, J=11, Q=12, K=13; use the "Turned so far" row if shown; do not include the showing card),\n' +
     '"mode", "targetStatus": only for hilo — "grow" or "target", and "behind", "on track", "close", "reached" or null,\n' +
+    '"capital", "start", "capitalX", "target": only for hilo — your current capital in dollars, the starting capital if shown, the capital as a multiple ' +
+    'if shown (e.g. 4.35 for "4.35×"), and the target as a multiple of the start (e.g. 12 for "12× target"); numbers only, null if not shown,\n' +
     '"answer": only for other — the short final answer}';
 
   let models = JSON.parse(store.get('liteModels') || 'null') || ['gemini-flash-lite-latest'];
@@ -313,7 +316,7 @@
       if (merged.some((x, i) => x !== sa[i])) { a.slots = merged; a.mergedFromSecondRead = true; }
     } else if (!sa && sb) a.slots = sb;
     if ((!Array.isArray(a.cards) || !a.cards.length) && Array.isArray(b.cards)) a.cards = b.cards;
-    for (const k of ['bid', 'ask', 'budget', 'expr', 'showing']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
+    for (const k of ['bid', 'ask', 'budget', 'expr', 'showing', 'capital', 'start', 'capitalX', 'target']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
     if ((!a.text || a.text.length < 20) && b.text) a.text = b.text;
     if ((!a.game || a.game === 'none' || a.game === 'other') && b.game && b.game !== 'none') a.game = b.game;
   }

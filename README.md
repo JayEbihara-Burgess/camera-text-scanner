@@ -14,7 +14,10 @@ Gemini only *reads* the question. The maths is done in `game.js`:
   - You are market maker: centred on FV; 0 hidden → S at S + 1; any card hidden → the widest spread the game allows (read from the screen, otherwise 6 — TraderMath's default).
   - P&L: bought → units × (S − price); sold → units × (price − S); one signed whole number. Press while all the cards are face up (they show for about 5 seconds); the app remembers S for that round so a press after they flip back still works. If it never saw all the cards it says so — it never guesses.
 - **Mental maths**: exact — arithmetic, percentages (`40% of 580`), fractions (kept as fractions, e.g. `7/6`), decimals, one-unknown equations.
-- **Higher or Lower**: exact count of cards left above and below the showing card (13-card or full deck, using the "Turned so far" row); stake = (bigger − smaller) ÷ (higher + lower), rounded down; target mode: ×1.5 when behind, "to target" when close, stand aside once reached.
+- **Higher or Lower**: exact count of cards left above and below the showing card (13-card or full deck, using the "Turned so far" row).
+  - **Grow mode:** stake = (bigger − smaller) ÷ (higher + lower), rounded down (Kelly).
+  - **Target mode, 13 cards:** the stake with the **highest chance of reaching the target**, worked out exactly on the phone over every order the remaining cards can come in (with 13 different ranks only the order matters, so it's about 90 positions). Says "No bet" once the target is safe without betting, "100%" on a certain card, "Stand aside" once reached, and falls back to the Kelly stake if the target can no longer be reached. It reads your capital and the target (e.g. 12×) from the screen. On the user's 12× game it gives 27%, 4%, 49%, 37%, then no bet, against the game's own best stakes of 29%, 1%, 50%, 39%, then no bet.
+  - **Target mode, 52 cards:** still the rough rule (×1.5 when behind, "to target" when close).
 
 Every answer shows its working, and **What Gemini read** shows what was read from the photo.
 

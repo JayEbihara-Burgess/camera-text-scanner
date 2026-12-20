@@ -310,7 +310,56 @@
              kind: 'game', answer: `${side} ${units}` };
   }
 
-  // Higher or Lower: exact counts of what's left, stake = (bigger − smaller) / (higher + lower), rounded down
+  // Higher or Lower, target mode, 13-card deck: the stake with the highest chance of reaching the target.
+  // With 13 different ranks only the ORDER of the cards matters, so a position is just
+  // (m cards left, j of them below the showing card). u = ln(capital ÷ target) on a grid; u ≥ 0 = reached.
+  const TG = { G: 241, UMIN: -6, NF: 51, memo: {} };
+  TG.du = -TG.UMIN / (TG.G - 1);
+  function tgAt(A, x) {                      // A on the grid; past the top = reached (1), below = 0
+    if (x >= TG.G - 1) return 1;
+    if (x < 0) return 0;
+    const i = x | 0, t = x - i;
+    return A[i] + (A[i + 1] - A[i]) * t;
+  }
+  function tgV(m, j) {                       // chance of reaching the target from (m left, j lower), for each grid u
+    const key = m * 16 + j;
+    if (TG.memo[key]) return TG.memo[key];
+    const v = new Float64Array(TG.G);
+    if (m > 0) {
+      const kids = [];
+      for (let t = 0; t < m; t++) kids.push(tgV(m - 1, t));   // next card is the t-th lowest left; higher if t ≥ j
+      for (let i = 0; i < TG.G; i++) v[i] = tgBest(kids, m, j, i).p;
+    }
+    return (TG.memo[key] = v);
+  }
+  function tgBest(kids, m, j, x, fine) {
+    let none = 0;
+    for (let t = 0; t < m; t++) none += tgAt(kids[t], x);
+    none /= m;
+    let best = { p: none, side: null, f: 0, none };
+    const n = fine ? 100 : TG.NF - 1;
+    for (let k = 1; k <= n; k++) {
+      const f = k / n, xu = x + Math.log1p(f) / TG.du, xd = f >= 1 ? -1 : x + Math.log(1 - f) / TG.du;
+      let ph = 0, pl = 0;
+      for (let t = 0; t < m; t++) {
+        const w = tgAt(kids[t], xu), l = tgAt(kids[t], xd);
+        if (t >= j) { ph += w; pl += l; } else { ph += l; pl += w; }
+      }
+      if (ph / m > best.p + 1e-7) best = { p: ph / m, side: 'Higher', f, none };
+      if (pl / m > best.p + 1e-7) best = { p: pl / m, side: 'Lower', f, none };
+    }
+    return best;
+  }
+  // m cards left, j of them lower than the showing card, ratio = capital ÷ target
+  function targetStake(m, j, ratio) {
+    const kids = [];
+    for (let t = 0; t < m; t++) kids.push(tgV(m - 1, t));
+    const b = tgBest(kids, m, j, (Math.log(ratio) - TG.UMIN) / TG.du, true);
+    return { side: b.side, pct: Math.round(b.f * 100), p: b.p, none: b.none };
+  }
+
+  // Higher or Lower: exact counts of what's left. Grow: stake = (bigger − smaller) / (higher + lower), rounded down.
+  // Target (13 cards, capital and target read): the stake with the best chance of reaching the target.
   function hilo(o) {
     let s = num(o.showing);
     if (s === 14) s = 1;
@@ -326,9 +375,31 @@
     const info = `${rankName(s)} showing · higher ${W} · lower ${L}`;
     const status = String(o.targetStatus || '').toLowerCase();
     const target = String(o.mode || '').toLowerCase() === 'target';
-    if (W === L || W + L === 0) return { input: info, kind: 'game', answer: 'Stand aside' };
+    if (W + L === 0) return { input: info, kind: 'game', answer: 'Stand aside' };
     const dir = W > L ? 'Higher' : 'Lower';
+    // capital as a multiple of the start: "4.35×" read directly, or capital ÷ starting capital (default $1,000)
+    const n2 = x => num(x === null || x === undefined ? null : String(x).replace(/[$,£×xX\s]/g, '') || null);
+    const cap = n2(o.capital), capX = n2(o.capitalX) || (cap ? cap / (n2(o.start) || 1000) : null);
+    const goal = n2(o.target);
+    if (target && deck === 13 && capX > 0 && goal > 0) {
+      const ratio = capX / goal;
+      const tinfo = `${info} · ${+capX.toFixed(2)}× of ${goal}× target`;
+      if (ratio >= 1) return { input: tinfo + ' · target reached', kind: 'game', answer: 'Stand aside' };
+      if (W === 0 || L === 0) return { input: tinfo + ' · certain', kind: 'game', answer: `${dir} 100%` };
+      const ranks = [];
+      for (let r = 1; r <= 13; r++) if (left[r] > 0) ranks.push(r);
+      const t = targetStake(ranks.length, ranks.filter(r => r < s).length, ratio);
+      if (t.p < 1e-4) {                                                        // target out of reach: fall back to the growth stake
+        const fk = Math.floor(Math.abs(W - L) / (W + L) * 100 + 1e-9);
+        return { input: tinfo + ' · target out of reach, growth stake', kind: 'game', answer: W === L ? 'Stand aside' : `${dir} ${fk}%` };
+      }
+      const chance = `${Math.min(99.9, t.p * 100).toFixed(1)}% to reach`;
+      if (!t.side || t.pct === 0) return { input: `${tinfo} · ${chance} without betting`, kind: 'game', answer: 'No bet' };
+      const dollars = cap ? ` · $${Math.floor(cap * t.pct / 100).toLocaleString('en-US')}` : '';
+      return { input: `${tinfo} · ${chance}${dollars}`, kind: 'game', answer: `${t.side} ${t.pct}%` };
+    }
     if (target && status === 'reached') return { input: info + ' · target reached', kind: 'game', answer: 'Stand aside' };
+    if (W === L) return { input: info, kind: 'game', answer: 'Stand aside' };
     if (target && status === 'close') return { input: info + ' · close to target', kind: 'game', answer: `${dir}, to target` };
     let f = Math.abs(W - L) / (W + L);
     if (target && status === 'behind') f = Math.min(1, f * 1.5);
@@ -454,7 +525,7 @@
     return null;
   }
 
-  const api = { solveExpr, solveGame, solveScreen, fromSlots, fmt };
+  const api = { solveExpr, solveGame, solveScreen, fromSlots, fmt, warm: () => tgV(12, 0) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
