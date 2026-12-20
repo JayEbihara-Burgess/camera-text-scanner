@@ -249,7 +249,7 @@
   // Strategy: FV = face-up + 8 per hidden card; U ≈ 4 / 5 / 6–7 for 1 / 2 / 3 hidden.
   // Bot market maker: size by edge and hidden cards (table); 0 hidden or no possible loss → max;
   // cap every size so the worst-case loss ≤ half the budget.
-  // Me market maker: centre on FV; 0 hidden → S at S+1; any card hidden → the widest spread the game allows (5 unless the screen says otherwise).
+  // Me market maker: centre on FV; 0 hidden → S at S+1; any card hidden → the widest spread the game allows (6 unless the screen says otherwise).
   const SIZE_TABLE = {            // [skip below, band A (5–10) up to, band B (15–20) up to]; at or above band B's end → max
     1: { skip: 2, a: 4, b: 8 },
     2: { skip: 3, a: 5, b: 10 },
@@ -279,7 +279,7 @@
       const txt = String(o.text || '');
       const rng = txt.match(/spread[^0-9]{0,40}(\d+)\s*(?:–|-|to|and)\s*(\d+)/i);
       const mx = txt.match(/max(?:imum)?\.?\s*spread[^0-9]{0,15}(\d+)/i) || txt.match(/spread[^0-9]{0,20}(?:at most|up to|max(?:imum)?)\D{0,5}(\d+)/i);
-      const maxSpread = rng ? +rng[2] : mx ? +mx[1] : 5;
+      const maxSpread = rng ? +rng[2] : mx ? +mx[1] : 6;      // TraderMath default: spread 1–6
       const minSpread = rng ? +rng[1] : 1;
       const spread = hidden === 0 ? minSpread : maxSpread;
       const bid = hidden === 0 ? fv : Math.floor(fv - spread / 2 + 1e-9);
