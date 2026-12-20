@@ -409,9 +409,17 @@
     }
     if (target && status === 'reached') return { input: info + ' · target reached', kind: 'game', answer: 'Stand aside' };
     if (W === L) return { input: info, kind: 'game', answer: 'Stand aside' };
-    if (target && status === 'close') return { input: info + ' · close to target', kind: 'game', answer: `${dir}, to target` };
+    // Full deck, target: scored on log capital, capped at the target. So Kelly, but never more than a win needs to land on the target.
+    if (target && capX > 0 && goal > 0) {
+      if (capX >= goal) return { input: `${info} · target reached`, kind: 'game', answer: 'Stand aside' };
+      const kelly = Math.abs(W - L) / (W + L), need = goal / capX - 1;
+      if (need < kelly) {
+        const pct = Math.max(1, Math.min(Math.floor(kelly * 100 + 1e-9), Math.ceil(need * 100 - 1e-9)));   // round up so a win really lands on the target
+        return { input: `${info} · ${+capX.toFixed(2)}× of ${goal}× · a ${pct}% win reaches the target (Kelly ${Math.floor(kelly * 100 + 1e-9)}%)`, kind: 'game', answer: `${dir} ${pct}%` };
+      }
+      return { input: `${info} · ${+capX.toFixed(2)}× of ${goal}× · Kelly`, kind: 'game', answer: `${dir} ${Math.floor(kelly * 100 + 1e-9)}%` };
+    }
     let f = Math.abs(W - L) / (W + L);
-    if (target && status === 'behind') f = Math.min(1, f * 1.5);
     return { input: info, kind: 'game', answer: `${dir} ${Math.floor(f * 100 + 1e-9)}%` };
   }
 

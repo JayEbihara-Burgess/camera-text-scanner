@@ -79,7 +79,7 @@ const cases = [
   ['Hi-Lo first card 6', 'Higher 16%', { game: 'hilo', deck: 13, showing: 6, turned: [] }],
   ['Hi-Lo first card K', 'Lower 100%', { game: 'hilo', deck: 13, showing: 13, turned: [] }],
   ['Hi-Lo full deck, first 9', 'Lower 33%', { game: 'hilo', deck: 52, showing: 9, turned: [] }],
-  ['Hi-Lo target, behind', 'Lower 50%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11], mode: 'target', targetStatus: 'behind' }],
+  ['Hi-Lo target, capital not read → Kelly', 'Lower 33%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11], mode: 'target', targetStatus: 'behind' }],
   ['Hi-Lo target, reached', 'Stand aside', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11], mode: 'target', targetStatus: 'reached' }],
   // grow mode: Kelly from the user's 20.2× game (cards 4,A,2,9,J,Q,6,K,3,8,7,10,5)
   ['Hi-Lo grow bet 4', 'Lower 11%', { game: 'hilo', deck: 13, showing: 9, turned: [4, 1, 2], mode: 'grow' }],
@@ -89,6 +89,11 @@ const cases = [
   ['Hi-Lo grow bet 12', 'Lower 100%', { game: 'hilo', deck: 13, showing: 10, turned: [4, 1, 2, 9, 11, 12, 6, 13, 3, 8, 7], mode: 'grow' }],
   ['Hi-Lo missed card, screen counts win', 'Higher 33%', { game: 'hilo', deck: 13, showing: 6, turned: [4, 1, 9, 11, 12], higherLeft: 4, lowerLeft: 2, mode: 'grow' }],
   ['Hi-Lo missed card, count mismatch', 'Press again', { game: 'hilo', deck: 13, showing: 6, turned: [4, 1, 9, 11, 12], cardsLeft: 6, mode: 'grow' }],
+  // full deck, target: Kelly capped so a win lands on the target
+  ['Hi-Lo 52 target, far from target → Kelly', 'Lower 33%', { game: 'hilo', deck: 52, showing: 9, turned: [], mode: 'target', capital: 1000, target: 12 }],
+  ['Hi-Lo 52 target, close → just enough', 'Lower 20%', { game: 'hilo', deck: 52, showing: 9, turned: [], mode: 'target', capital: 10000, target: 12 }],
+  ['Hi-Lo 52 target, reached', 'Stand aside', { game: 'hilo', deck: 52, showing: 9, turned: [], mode: 'target', capital: 12000, target: 12 }],
+  ['Hi-Lo 52 grow, ties ignored', 'Lower 33%', { game: 'hilo', deck: 52, showing: 9, turned: [], mode: 'grow' }],
   // target mode, 13 cards, from the user's 12× game (the game's own best stakes: 29%, 1%, 50%, 39%, 15%, no bet, no bet)
   ['Hi-Lo 12× target, bet 1', 'Higher 27%', { game: 'hilo', deck: 13, showing: 4, turned: [], mode: 'target', capital: 1000, start: 1000, target: 12 }],
   ['Hi-Lo 12× target, bet 2', 'Higher 4%', { game: 'hilo', deck: 13, showing: 7, turned: [4], mode: 'target', capital: '$1,500', target: '12×' }],

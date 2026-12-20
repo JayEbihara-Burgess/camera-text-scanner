@@ -17,7 +17,8 @@ Gemini only *reads* the question. The maths is done in `game.js`:
 - **Higher or Lower**: exact count of cards left above and below the showing card (13-card or full deck). Uses the screen's own "Higher N · Lower N" counts when shown, otherwise every card either of the two readings saw in the "Turned so far" row, and says "Press again" if that disagrees with a card count on screen.
   - **Grow mode:** stake = (bigger − smaller) ÷ (higher + lower), rounded down (Kelly).
   - **Target mode, 13 cards:** the stake with the **highest chance of reaching the target**, worked out exactly on the phone over every order the remaining cards can come in (with 13 different ranks only the order matters, so it's about 90 positions). Says "No bet" once the target is safe without betting, "100%" on a certain card, "Stand aside" once reached, and falls back to the Kelly stake if the target can no longer be reached. It reads your capital and the target (e.g. 12×) from the screen. On the user's 12× game it gives 27%, 4%, 49%, 37%, then no bet, against the game's own best stakes of 29%, 1%, 50%, 39%, then no bet.
-  - **Target mode, 52 cards:** still the rough rule (×1.5 when behind, "to target" when close).
+  - **Target mode, 52 cards:** scored on log capital capped at the target, so Kelly, but never more than a win needs to reach the target (rounded up); Stand aside once reached.
+  - **Grow mode** is scored by g(f) = (W·ln(1+f) + L·ln(1−f)) / N; ties count in N but do not change the best stake, so Kelly (W−L)/(W+L) is exact.
 
 Every answer shows its working, and **What Gemini read** shows what was read from the photo.
 
