@@ -1,6 +1,6 @@
 # Practice Answers
 
-A small web app for iPad/iPhone (Safari) to check answers in practice games: the **Trading Game**, **Higher or Lower** and **mental maths**.
+A small web app for iPad/iPhone (Safari) to check answers in practice games: **Higher or Lower** and **mental maths**.
 
 **One press = one photo = one answer.** Press play/pause on your earphones (or **Ask**), the camera takes one photo of the screen, Gemini Flash-Lite reads the question, and the answer is worked out on the device and read aloud.
 
@@ -8,11 +8,7 @@ A small web app for iPad/iPhone (Safari) to check answers in practice games: the
 
 Gemini only *reads* the question. The maths is done in `game.js`:
 
-- **Trading Game** (cards 2–10, J=11, Q=12, K=13, A=14; 3, 5 or more cards; S = sum of all of them):
-  - FV = face-up total + 8 per face-down card (market events: "only 7 or less" → 4.5 each, "only 10 or higher" → 12 each; "Card X is worth Y" → that rank counts as Y and hidden cards average (104 − X + Y) ÷ 13; black/red/even/odd stay 8). U ≈ 4 / 5 / 6–7 for 1 / 2 / 3 hidden.
-  - Bot is market maker: trade the side with the edge, sized by hidden cards — 1 hidden: skip under 2, 5–10 units for 2–3, 15–20 for 4–7, max at 8+; 2 hidden: skip under 3, 5–10 for 3–4, 15–20 for 5–9, max at 10+; 3+ hidden: skip under 3, 5–10 for 3–6, 15–20 for 7–12, max at 13+. 0 hidden (or no possible loss) → max. Every size is capped so the worst-case loss is at most half the budget (buy: ask − (face-up + 2 per hidden); sell: (face-up + 14 per hidden) − bid).
-  - You are market maker: centred on FV; 0 hidden → S at S + 1; any card hidden → the widest spread the game allows (read from the screen, otherwise 6 — TraderMath's default).
-  - P&L: bought → units × (S − price); sold → units × (price − S); one signed whole number. Press while all the cards are face up (they show for about 5 seconds); the app remembers S for that round so a press after they flip back still works. If it never saw all the cards it says so — it never guesses.
+- **Equations first:** if an equation or sum is on screen, it is solved, even when a card is also showing.
 - **Mental maths**: exact — arithmetic, percentages (`40% of 580`), fractions (kept as fractions, e.g. `7/6`), decimals, one-unknown equations.
 - **Higher or Lower**: exact count of cards left above and below the showing card (13-card or full deck). Uses the screen's own "Higher N · Lower N" counts when shown, otherwise every card either of the two readings saw in the "Turned so far" row, and says "Press again" if that disagrees with a card count on screen.
   - **Grow mode:** stake = (bigger − smaller) ÷ (higher + lower), rounded down (Kelly).

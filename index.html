@@ -59,7 +59,7 @@
     <div>
       <div class="viewer" id="viewer">
         <video id="video" playsinline muted autoplay></video>
-        <div class="start" id="start"><div><b>Tap to start</b>Trading Game, Higher or Lower and mental maths. Press play/pause on your earphones (or Ask) for each question.<br><small>Trading Game P&amp;L: press while all the cards are face up.</small></div></div>
+        <div class="start" id="start"><div><b>Tap to start</b>Higher or Lower and mental maths. Press play/pause on your earphones (or Ask) for each question.</div></div>
       </div>
       <div class="status"><span class="dot" id="dot"></span><span id="status">Camera off</span></div>
       <div class="buttons">
@@ -73,7 +73,6 @@
         <h2>Answer <small id="meta"></small></h2>
         <div class="ans" id="ans" style="color:var(--muted);font-size:1.1rem;font-weight:400">Press play/pause or Ask…</div>
         <div class="work" id="work"></div>
-        <div class="work" id="sNote" style="color:var(--accent)"></div>
         <details id="readBox" hidden><summary>What Gemini read</summary><pre id="read"></pre></details>
       </section>
 
@@ -97,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797769153"></script>
+<script src="game.js?v=1797771743"></script>
 <script>
 (() => {
-  const VERSION = '1797769153';
+  const VERSION = '1797771743';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -184,19 +183,10 @@
   const PROMPT =
     'This is a photo of a laptop screen showing a practice game. Copy what is on the screen; do not solve anything (except "other"). ' +
     'Never guess a card: only list cards you can clearly see. Reply with JSON only:\n' +
-    '{"game": "trading" for the card Trading Game (players, Market Maker, bid/ask, buy/sell/skip, trades, profit or loss), ' +
-    '"hilo" for Higher or Lower, "calc" for a mental maths question, "other" for anything else, "none" if nothing is visible,\n' +
-    '"text": for trading — every piece of text on the screen copied exactly, in reading order, one line per line (ignore the keyboard and browser tabs), ' +
-    'including player names and labels such as You, Bot, Market Maker, Bid, Ask, Budget, any "Event:" line (e.g. "Event: Only cards worth 7 or less this round"), and sentences like "You sold 10 units at 28.", ' +
-    '"Player 2 bought 3 units", "netting you +9", "the market settles at 23"; for other games — the question as written,\n' +
-    '"slots": for trading — one entry per card position from left to right, however many cards are dealt (often 3 or 5): the rank shown ("2"–"10", "J", "Q", "K", "A") if that card is ' +
-    'face up, or "hidden" if it is face down (a patterned back or an empty dashed box). Picture cards (a person: J, Q, K) and Aces are FACE-UP cards, not backs,\n' +
-    '"cards": for trading — [the value of every FACE-UP playing card: 2–10, J=11, Q=12, K=13, A=14 (Ace is always 14)],\n' +
-    '"hidden": for trading — the number of face-down cards,\n' +
-    '"bid", "ask": for trading — the market maker\'s Bid and Ask numbers shown in the player boxes, or null,\n' +
-    '"youAreMaker": for trading — true if the player marked "You" is labelled "Market Maker" or you are asked to set a bid and ask, else false,\n' +
-    '"budget": for trading — the Budget number shown, or null,\n' +
-    '"expr": only for calc — the question as a calculator expression using + - * / ^ ( ) and decimals ' +
+    '{"game": "calc" for a mental maths question or ANY equation or sum on the screen (even if playing cards are also showing), ' +
+    '"hilo" for Higher or Lower (only when no equation is shown), "other" for anything else, "none" if nothing is visible,\n' +
+    '"text": the question as written,\n' +
+    '"expr": whenever an equation or maths question is shown (always use calc then) — the question as a calculator expression using + - * / ^ ( ) and decimals ' +
     '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19),\n' +
     '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and every card already turned before it as 1–13 ' +
     '(A=1, J=11, Q=12, K=13; use the "Turned so far" row if shown; do not include the showing card),\n' +
@@ -259,7 +249,7 @@
   }
 
   // ---------- one press = one photo = one answer ----------
-  let controller = null, count = 0, lastS = null;   // lastS: total of the 3 cards from the last photo where all were face up
+  let controller = null, count = 0;
   async function press() {
     if (!stream || !video.videoWidth) return;
     if (!key()) { setStatus('Add your Gemini key first'); return; }
@@ -281,20 +271,7 @@
       $('readBox').hidden = false;
       $('read').textContent = (out.text || '(no text)') + '\n\n' + JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => k !== 'text')));
       const input = JSON.parse(JSON.stringify(out));
-      if (window.Game.fromSlots) window.Game.fromSlots(input);           // the 3 card positions are the most reliable reading
-      const cards = (Array.isArray(input.cards) ? input.cards : []).map(Number).filter(v => v >= 2 && v <= 14);
-      const round = ((String(out.text || '').match(/round\s*(\d+)/i) || [])[1]) || null;
-      if (cards.length >= 3 && !+input.hidden) {
-        const w = String(out.text || '').match(/cards?\s+(10|[2-9]|[ajqk]|aces?|kings?|queens?|jacks?)s?\s+(?:is|are)?\s*worth\s+([+\-−]?\s*\d+)/i);
-        const rk = w ? ({ a: 14, ace: 14, k: 13, king: 13, q: 12, queen: 12, j: 11, jack: 11 }[w[1].toLowerCase().replace(/s$/, '')] || +w[1]) : null;
-        const vals = w ? cards.map(v => v === rk ? +w[2].replace('−', '-').replace(/\s+/g, '') : v) : cards;
-        lastS = { S: vals.reduce((a, b) => a + b, 0), at: Date.now(), round, cards: vals };
-        $('sNote').textContent = `Cards seen: ${lastS.cards.join(' + ')} = ${lastS.S}`;
-      } else if (lastS && Date.now() - lastS.at < 120000 && (!round || !lastS.round || round === lastS.round)) {
-        input.rememberedS = lastS.S;
-      }
       const r = window.Game.solveScreen(input);
-      if (r && input.rememberedS !== undefined && /remembered/.test(r.input)) lastS = null;   // used for this round's P&L
       const secs = ((now() - t0) / 1000).toFixed(1);
       if (!r) { show('No question found', '', secs, model, true); speak('no question'); setStatus('No question found — aim at the screen and press again', 'on'); return; }
       show(r.answer, r.input === 'Gemini' ? '' : r.input, secs, model, r.answer === 'Press again');
@@ -309,23 +286,17 @@
     }
   }
 
-  // Combine two readings of the same photo, card position by card position: a rank beats "hidden"
+  // Combine two readings of the same photo
   function mergeReads(a, b) {
-    const sa = Array.isArray(a.slots) ? a.slots : null, sb = Array.isArray(b.slots) ? b.slots : null;
-    const isHidden = x => /hidden|down|back|\?/i.test(String(x));
-    if (sa && sb && sa.length === sb.length) {
-      const merged = sa.map((x, i) => isHidden(x) && !isHidden(sb[i]) ? sb[i] : x);
-      if (merged.some((x, i) => x !== sa[i])) { a.slots = merged; a.mergedFromSecondRead = true; }
-    } else if (!sa && sb) a.slots = sb;
-    if ((!Array.isArray(a.cards) || !a.cards.length) && Array.isArray(b.cards)) a.cards = b.cards;
     // Higher or Lower: a missed card is the usual mistake, so take every card either reading saw (13 different ranks)
     if (Array.isArray(a.turned) && Array.isArray(b.turned) && +a.deck !== 52 && +b.deck !== 52) {
       const all = [...new Set([...a.turned, ...b.turned].map(x => String(x).toUpperCase()))].filter(x => String(x) !== String(a.showing).toUpperCase());
       if (all.length > a.turned.length) { a.turned = all; a.mergedFromSecondRead = true; }
     } else if (!Array.isArray(a.turned) && Array.isArray(b.turned)) a.turned = b.turned;
-    for (const k of ['bid', 'ask', 'budget', 'expr', 'showing', 'capital', 'start', 'capitalX', 'target', 'higherLeft', 'lowerLeft', 'cardsLeft']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
+    for (const k of ['expr', 'showing', 'capital', 'start', 'capitalX', 'target', 'higherLeft', 'lowerLeft', 'cardsLeft']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
     if ((!a.text || a.text.length < 20) && b.text) a.text = b.text;
     if ((!a.game || a.game === 'none' || a.game === 'other') && b.game && b.game !== 'none') a.game = b.game;
+    if (b.game === 'calc' && b.expr) a.game = 'calc';                    // an equation seen by either reading wins
   }
 
   function show(answer, working, secs, model, warn) {
