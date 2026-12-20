@@ -97,10 +97,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797726159"></script>
+<script src="game.js?v=1797726900"></script>
 <script>
 (() => {
-  const VERSION = '1797726159';
+  const VERSION = '1797726900';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -200,6 +200,8 @@
     '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19),\n' +
     '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and every card already turned before it as 1–13 ' +
     '(A=1, J=11, Q=12, K=13; use the "Turned so far" row if shown; do not include the showing card),\n' +
+    '"higherLeft", "lowerLeft", "cardsLeft": only for hilo — if the screen shows how many cards left are higher and lower than the showing card ' +
+    '(e.g. "Higher 9 · Lower 3", "9 higher / 3 lower"), those two numbers; and the number of cards left in the deck if shown; null if not shown,\n' +
     '"mode", "targetStatus": only for hilo — "grow" or "target", and "behind", "on track", "close", "reached" or null,\n' +
     '"capital", "start", "capitalX", "target": only for hilo — your current capital in dollars, the starting capital if shown, the capital as a multiple ' +
     'if shown (e.g. 4.35 for "4.35×"), and the target as a multiple of the start (e.g. 12 for "12× target"); numbers only, null if not shown,\n' +
@@ -316,7 +318,12 @@
       if (merged.some((x, i) => x !== sa[i])) { a.slots = merged; a.mergedFromSecondRead = true; }
     } else if (!sa && sb) a.slots = sb;
     if ((!Array.isArray(a.cards) || !a.cards.length) && Array.isArray(b.cards)) a.cards = b.cards;
-    for (const k of ['bid', 'ask', 'budget', 'expr', 'showing', 'capital', 'start', 'capitalX', 'target']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
+    // Higher or Lower: a missed card is the usual mistake, so take every card either reading saw (13 different ranks)
+    if (Array.isArray(a.turned) && Array.isArray(b.turned) && +a.deck !== 52 && +b.deck !== 52) {
+      const all = [...new Set([...a.turned, ...b.turned].map(x => String(x).toUpperCase()))].filter(x => String(x) !== String(a.showing).toUpperCase());
+      if (all.length > a.turned.length) { a.turned = all; a.mergedFromSecondRead = true; }
+    } else if (!Array.isArray(a.turned) && Array.isArray(b.turned)) a.turned = b.turned;
+    for (const k of ['bid', 'ask', 'budget', 'expr', 'showing', 'capital', 'start', 'capitalX', 'target', 'higherLeft', 'lowerLeft', 'cardsLeft']) if ((a[k] === null || a[k] === undefined) && b[k] != null) a[k] = b[k];
     if ((!a.text || a.text.length < 20) && b.text) a.text = b.text;
     if ((!a.game || a.game === 'none' || a.game === 'other') && b.game && b.game !== 'none') a.game = b.game;
   }

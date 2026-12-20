@@ -372,7 +372,18 @@
     if (deck === 13 && left[s] === 0) { /* showing card was listed as turned too */ } else left[s]--;
     let W = 0, L = 0;
     for (let r = 1; r <= 13; r++) { if (r > s) W += left[r]; if (r < s) L += left[r]; }
-    const info = `${rankName(s)} showing · higher ${W} · lower ${L}`;
+    // The screen's own "higher N · lower N" counts beat our count from the turned row (a missed card changes everything)
+    const hS = num(o.higherLeft), lS = num(o.lowerLeft);
+    let from = '';
+    if (hS !== null && lS !== null && hS >= 0 && lS >= 0) {
+      if (hS !== W || lS !== L) from = ' (counts read from screen)';
+      W = hS; L = lS;
+    } else {
+      const cl = num(o.cardsLeft);                       // a card count shown on screen must agree with the turned row
+      if (cl !== null && cl !== W + L && cl !== W + L + 1)
+        return { input: `${rankName(s)} showing · turned row gives ${W + L} cards left but the screen says ${cl}`, kind: 'game', answer: 'Press again' };
+    }
+    const info = `${rankName(s)} showing · higher ${W} · lower ${L}${from}`;
     const status = String(o.targetStatus || '').toLowerCase();
     const target = String(o.mode || '').toLowerCase() === 'target';
     if (W + L === 0) return { input: info, kind: 'game', answer: 'Stand aside' };
@@ -386,9 +397,7 @@
       const tinfo = `${info} · ${+capX.toFixed(2)}× of ${goal}× target`;
       if (ratio >= 1) return { input: tinfo + ' · target reached', kind: 'game', answer: 'Stand aside' };
       if (W === 0 || L === 0) return { input: tinfo + ' · certain', kind: 'game', answer: `${dir} 100%` };
-      const ranks = [];
-      for (let r = 1; r <= 13; r++) if (left[r] > 0) ranks.push(r);
-      const t = targetStake(ranks.length, ranks.filter(r => r < s).length, ratio);
+      const t = targetStake(W + L, L, ratio);                                 // 13 different ranks: only the counts matter
       if (t.p < 1e-4) {                                                        // target out of reach: fall back to the growth stake
         const fk = Math.floor(Math.abs(W - L) / (W + L) * 100 + 1e-9);
         return { input: tinfo + ' · target out of reach, growth stake', kind: 'game', answer: W === L ? 'Stand aside' : `${dir} ${fk}%` };

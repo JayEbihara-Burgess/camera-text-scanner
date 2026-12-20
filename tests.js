@@ -81,6 +81,14 @@ const cases = [
   ['Hi-Lo full deck, first 9', 'Lower 33%', { game: 'hilo', deck: 52, showing: 9, turned: [] }],
   ['Hi-Lo target, behind', 'Lower 50%', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11], mode: 'target', targetStatus: 'behind' }],
   ['Hi-Lo target, reached', 'Stand aside', { game: 'hilo', deck: 13, showing: 9, turned: [2, 5, 11], mode: 'target', targetStatus: 'reached' }],
+  // grow mode: Kelly from the user's 20.2× game (cards 4,A,2,9,J,Q,6,K,3,8,7,10,5)
+  ['Hi-Lo grow bet 4', 'Lower 11%', { game: 'hilo', deck: 13, showing: 9, turned: [4, 1, 2], mode: 'grow' }],
+  ['Hi-Lo grow bet 7', 'Higher 33%', { game: 'hilo', deck: 13, showing: 6, turned: [4, 1, 2, 9, 11, 12], mode: 'grow' }],
+  ['Hi-Lo grow bet 9', 'Higher 100%', { game: 'hilo', deck: 13, showing: 3, turned: [4, 1, 2, 9, 11, 12, 6, 13], mode: 'grow' }],
+  ['Hi-Lo grow bet 11', 'Stand aside', { game: 'hilo', deck: 13, showing: 7, turned: [4, 1, 2, 9, 11, 12, 6, 13, 3, 8], mode: 'grow' }],
+  ['Hi-Lo grow bet 12', 'Lower 100%', { game: 'hilo', deck: 13, showing: 10, turned: [4, 1, 2, 9, 11, 12, 6, 13, 3, 8, 7], mode: 'grow' }],
+  ['Hi-Lo missed card, screen counts win', 'Higher 33%', { game: 'hilo', deck: 13, showing: 6, turned: [4, 1, 9, 11, 12], higherLeft: 4, lowerLeft: 2, mode: 'grow' }],
+  ['Hi-Lo missed card, count mismatch', 'Press again', { game: 'hilo', deck: 13, showing: 6, turned: [4, 1, 9, 11, 12], cardsLeft: 6, mode: 'grow' }],
   // target mode, 13 cards, from the user's 12× game (the game's own best stakes: 29%, 1%, 50%, 39%, 15%, no bet, no bet)
   ['Hi-Lo 12× target, bet 1', 'Higher 27%', { game: 'hilo', deck: 13, showing: 4, turned: [], mode: 'target', capital: 1000, start: 1000, target: 12 }],
   ['Hi-Lo 12× target, bet 2', 'Higher 4%', { game: 'hilo', deck: 13, showing: 7, turned: [4], mode: 'target', capital: '$1,500', target: '12×' }],
