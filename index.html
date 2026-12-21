@@ -96,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797858840"></script>
+<script src="game.js?v=1797859028"></script>
 <script>
 (() => {
-  const VERSION = '1797858840';
+  const VERSION = '1797859028';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -109,15 +109,16 @@
   $('ver').textContent = 'v' + VERSION.slice(-6);
 
   // ---------- always run the newest version (GitHub Pages caches pages for 10 minutes) ----------
-  let busy = false;
+  let busy = false, lastPress = 0;
   async function checkForUpdate() {
     try {
       const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
       const { v } = await r.json();
-      if (v && v !== VERSION && !busy) location.replace(location.pathname + '?v=' + v);
+      // a reload stops the camera, so only update after 15 s without a press
+      if (v && v !== VERSION && !busy && Date.now() - lastPress > 15000) location.replace(location.pathname + '?v=' + v);
     } catch (e) {}
   }
-  checkForUpdate(); setInterval(checkForUpdate, 60000);
+  checkForUpdate(); setInterval(checkForUpdate, 15000);
   setTimeout(() => { try { window.Game.warm && window.Game.warm(); } catch (e) {} }, 2000);   // pre-work the Higher or Lower target table
 
   // ---------- camera ----------
@@ -255,7 +256,7 @@
     if (!key()) { setStatus('Add your Gemini key first'); return; }
     if (controller) controller.abort();
     const ctrl = controller = new AbortController();
-    busy = true;
+    busy = true; lastPress = Date.now();
     const n = ++count, t0 = now();
     setStatus(`#${n}: asking Gemini…`, 'busy');
     try {
