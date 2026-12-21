@@ -96,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797859322"></script>
+<script src="game.js?v=1797859520"></script>
 <script>
 (() => {
-  const VERSION = '1797859322';
+  const VERSION = '1797859520';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -231,6 +231,7 @@
     try { return JSON.parse(j ? j[0] : '{}'); } catch (e) { return { game: 'other', answer: text.trim() }; }
   }
   async function ask(b64, signal) {
+    signal = signal || new AbortController().signal;               // the key test calls without one
     let lastErr;
     for (const m of models) {
       if ((cooldown[m] || 0) > Date.now()) continue;
