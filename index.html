@@ -96,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797859237"></script>
+<script src="game.js?v=1797859322"></script>
 <script>
 (() => {
-  const VERSION = '1797859237';
+  const VERSION = '1797859322';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -176,29 +176,21 @@
     const k = Math.min(1, 1024 / video.videoWidth);                 // 1024 px: plenty for the screen, far fewer image tokens = faster
     canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+    return canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
   }
 
   // ---------- Gemini ----------
   const key = () => store.get('gemKey') || '';
   const PROMPT =
-    'This is a photo of a laptop screen showing a practice game. Copy what is on the screen; do not solve anything (except "other"). ' +
-    'Never guess a card: only list cards you can clearly see. Reply with JSON only:\n' +
-    '{"game": "calc" for a mental maths question or ANY equation or sum on the screen (even if playing cards are also showing), ' +
-    '"hilo" for Higher or Lower (only when no equation is shown), "other" for anything else, "none" if nothing is visible,\n' +
-    '"text": the question as written,\n' +
-    '"expr": whenever an equation or maths question is shown (always use calc then) — the question as a calculator expression using + - * / ^ ( ) and decimals ' +
-    '(fractions as (a/b), ÷ as /, × as *, percentages like 40%*580 for "40% of 580"; an equation keeps its = sign, e.g. 3*x+4=19),\n' +
-    '"deck", "showing", "turned": only for hilo — deck 13 or 52, the showing card and every card already turned before it as 1–13 ' +
-    '(A=1, J=11, Q=12, K=13; use the "Turned so far" row if shown; do not include the showing card),\n' +
-    '"higherLeft", "lowerLeft", "cardsLeft": only for hilo — if the screen shows how many cards left are higher and lower than the showing card ' +
-    '(e.g. "Higher 9 · Lower 3", "9 higher / 3 lower"), those two numbers; and the number of cards left in the deck if shown; null if not shown,\n' +
-    '"mode", "targetStatus": only for hilo — "grow" or "target", and "behind", "on track", "close", "reached" or null,\n' +
-    '"capital", "start", "capitalX", "target": only for hilo — your current capital in dollars, the starting capital if shown, the capital as a multiple ' +
-    'if shown (e.g. 4.35 for "4.35×"), and the target as a multiple of the start (e.g. 12 for "12× target"); numbers only, null if not shown,\n' +
-    '"answer": only for other — the short final answer}';
+    'Read the main question on the laptop screen in this photo. Do not explain. Reply with JSON only.\n' +
+    'Maths question or any equation (even if cards are showing): {"game":"calc","expr": the question as a calculator expression using + - * / ^ ( ) and decimals ' +
+    '(fractions as (a/b), ÷ as /, × as *, "40% of 580" as 40%*580; an equation keeps its = sign, e.g. 3*x+4=19)}\n' +
+    'Higher or Lower card game: {"game":"hilo","deck":13 or 52,"showing": the face-up card 1-13 (A=1,J=11,Q=12,K=13),' +
+    '"turned":[every card already turned before it, from the "Turned so far" row],"higherLeft","lowerLeft": the higher/lower cards-left counts if shown,' +
+    '"mode":"grow" or "target","capital": current capital number,"target": the target multiple e.g. 12} — leave out anything not shown.\n' +
+    'Anything else: {"game":"other","answer": the short answer}. Nothing visible: {"game":"none"}';
 
-  let models = JSON.parse(store.get('liteModels') || 'null') || ['gemini-flash-lite-latest'];
+  let models = JSON.parse(store.get('liteModels2') || 'null') || ['gemini-flash-lite-latest'];   // the fast one first
   const cooldown = {};
   async function listModels() {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key() } });
@@ -208,7 +200,7 @@
     const lite = (b.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => m.name.replace('models/', '')).filter(n => /flash-lite/.test(n) && !/preview|exp|tts|image|live/.test(n))
       .sort((a, c) => ver(c) - ver(a));
-    if (lite.length) { models = lite; store.set('liteModels', JSON.stringify(lite)); }
+    if (lite.length) { models = ['gemini-flash-lite-latest', ...lite.filter(n => n !== 'gemini-flash-lite-latest')]; store.set('liteModels2', JSON.stringify(models)); }
   }
 
   // Settings tried per model until one is accepted: no thinking (old style), minimal thinking (Gemini 3 style), low, default, then plain text
@@ -216,7 +208,7 @@
   const stepOf = JSON.parse(store.get('modelSteps') || '{}');
   async function callModel(model, b64, signal) {
     const st = stepOf[model] || 0, s = STEPS[st];
-    const generationConfig = { temperature: 0, maxOutputTokens: 1500 };
+    const generationConfig = { temperature: 0, maxOutputTokens: 300 };
     if (!s.plain) generationConfig.responseMimeType = 'application/json';
     if (s.thinkingConfig) generationConfig.thinkingConfig = s.thinkingConfig;
     const parts = [{ text: PROMPT }];
