@@ -96,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797859028"></script>
+<script src="game.js?v=1797859237"></script>
 <script>
 (() => {
-  const VERSION = '1797859028';
+  const VERSION = '1797859237';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -211,11 +211,14 @@
     if (lite.length) { models = lite; store.set('liteModels', JSON.stringify(lite)); }
   }
 
-  let simple = 0;     // steps down if Google rejects a setting ("invalid argument")
+  // Settings tried per model until one is accepted: no thinking (old style), minimal thinking (Gemini 3 style), low, default, then plain text
+  const STEPS = [{ thinkingConfig: { thinkingBudget: 0 } }, { thinkingConfig: { thinkingLevel: 'minimal' } }, { thinkingConfig: { thinkingLevel: 'low' } }, {}, { plain: true }];
+  const stepOf = JSON.parse(store.get('modelSteps') || '{}');
   async function callModel(model, b64, signal) {
+    const st = stepOf[model] || 0, s = STEPS[st];
     const generationConfig = { temperature: 0, maxOutputTokens: 1500 };
-    if (simple < 2) generationConfig.responseMimeType = 'application/json';
-    if (simple < 1) generationConfig.thinkingConfig = { thinkingBudget: 0 };   // no thinking = fast
+    if (!s.plain) generationConfig.responseMimeType = 'application/json';
+    if (s.thinkingConfig) generationConfig.thinkingConfig = s.thinkingConfig;
     const parts = [{ text: PROMPT }];
     if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -225,7 +228,9 @@
     const b = await r.json().catch(() => ({}));
     if (!r.ok) {
       const msg = (b.error && b.error.message) || 'HTTP ' + r.status;
-      if (r.status === 400 && simple < 2 && !/api key|permission/i.test(msg)) { simple++; return callModel(model, b64, signal); }
+      if (r.status === 400 && st < STEPS.length - 1 && !/api key|permission/i.test(msg)) {
+        stepOf[model] = st + 1; store.set('modelSteps', JSON.stringify(stepOf)); return callModel(model, b64, signal);
+      }
       const m = msg.match(/retry in ([\d.]+)\s*s/i);
       throw Object.assign(new Error(msg), { status: r.status, retryMs: m ? Math.ceil(+m[1] * 1000) : 20000 });
     }
@@ -237,20 +242,25 @@
     let lastErr;
     for (const m of models) {
       if ((cooldown[m] || 0) > Date.now()) continue;
-      try { return { out: await callModel(m, b64, signal), model: m }; }
+      const inner = new AbortController(), stop = () => inner.abort();
+      signal.addEventListener('abort', stop);
+      let timedOut = false;
+      const t = setTimeout(() => { timedOut = true; inner.abort(); }, 5000);   // never wait more than 5 s on one model
+      try { return { out: await callModel(m, b64, inner.signal), model: m }; }
       catch (e) {
+        if (timedOut) { lastErr = Object.assign(new Error(m + ' took over 5 s'), { status: 504 }); cooldown[m] = Date.now() + 60000; continue; }
         if (e.name === 'AbortError') throw e;
         lastErr = e;
         if (e.status === 429 || e.status >= 500) { cooldown[m] = Date.now() + (e.status === 429 ? e.retryMs : 30000); continue; }
         if (e.status === 404) { cooldown[m] = Date.now() + 3600e3; continue; }
         throw e;
-      }
+      } finally { clearTimeout(t); signal.removeEventListener('abort', stop); }
     }
     throw lastErr || Object.assign(new Error('All models busy — try again in a few seconds'), { status: 429 });
   }
 
   // ---------- one press = one photo = one answer ----------
-  let controller = null, count = 0;
+  let controller = null, count = 0, lastGame = null;
   async function press() {
     if (!stream || !video.videoWidth) return;
     if (!key()) { setStatus('Add your Gemini key first'); return; }
@@ -263,12 +273,14 @@
       // Read the same photo twice at once. Answer from whichever comes back first; for Higher or Lower,
       // give the other one a moment to catch a missed card. Maths never waits for the second read.
       const b64 = photo();
-      const p = [ask(b64, ctrl.signal), ask(b64, ctrl.signal)].map((x, i) => x.then(v => ({ v, i })));
+      const reqs = lastGame === 'hilo' ? [ask(b64, ctrl.signal), ask(b64, ctrl.signal)] : [ask(b64, ctrl.signal)];   // maths: one request (saves the free limit)
+      const p = reqs.map((x, i) => x.then(v => ({ v, i })));
       let first;
       try { first = await Promise.any(p); } catch (agg) { throw (agg.errors && agg.errors[0]) || agg; }
       const { out, model } = first.v;
       p.forEach(x => x.catch(() => {}));
-      if (!out.expr) {                                                // no equation in the first read: give the second up to 0.9 s
+      lastGame = out.game;
+      if (!out.expr && p.length > 1) {                                // no equation in the first read: give the second up to 0.9 s
         const second = await Promise.race([p[1 - first.i].catch(() => null), new Promise(r => setTimeout(() => r(null), 900))]);
         if (second) mergeReads(out, second.v.out);
       }
