@@ -96,10 +96,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
-<script src="game.js?v=1797771743"></script>
+<script src="game.js?v=1797858840"></script>
 <script>
 (() => {
-  const VERSION = '1797771743';
+  const VERSION = '1797858840';
   const $ = id => document.getElementById(id);
   const video = $('video');
   const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -172,10 +172,10 @@
   // Sharp picture of the whole camera view (1600 px wide keeps small digits readable)
   const canvas = document.createElement('canvas');
   function photo() {
-    const k = Math.min(1, 1600 / video.videoWidth);
+    const k = Math.min(1, 1024 / video.videoWidth);                 // 1024 px: plenty for the screen, far fewer image tokens = faster
     canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+    return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
   }
 
   // ---------- Gemini ----------
@@ -259,13 +259,18 @@
     const n = ++count, t0 = now();
     setStatus(`#${n}: asking Gemini…`, 'busy');
     try {
-      // Read the same photo twice at once and combine: a picture card missed in one reading is caught by the other
+      // Read the same photo twice at once. Answer from whichever comes back first; for Higher or Lower,
+      // give the other one a moment to catch a missed card. Maths never waits for the second read.
       const b64 = photo();
-      const reads = await Promise.allSettled([ask(b64, ctrl.signal), ask(b64, ctrl.signal)]);
-      const ok = reads.filter(x => x.status === 'fulfilled').map(x => x.value);
-      if (!ok.length) throw reads[0].reason;
-      const { out, model } = ok[0];
-      if (ok[1]) mergeReads(out, ok[1].out);
+      const p = [ask(b64, ctrl.signal), ask(b64, ctrl.signal)].map((x, i) => x.then(v => ({ v, i })));
+      let first;
+      try { first = await Promise.any(p); } catch (agg) { throw (agg.errors && agg.errors[0]) || agg; }
+      const { out, model } = first.v;
+      p.forEach(x => x.catch(() => {}));
+      if (!out.expr) {                                                // no equation in the first read: give the second up to 0.9 s
+        const second = await Promise.race([p[1 - first.i].catch(() => null), new Promise(r => setTimeout(() => r(null), 900))]);
+        if (second) mergeReads(out, second.v.out);
+      }
       if (controller !== ctrl) return;
       $('err').hidden = true;
       $('readBox').hidden = false;
